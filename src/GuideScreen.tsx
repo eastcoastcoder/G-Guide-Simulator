@@ -341,6 +341,7 @@ export default function GuideScreen() {
 
     translationRunning.current = true;
     (async () => {
+      let translatedGeneration: number | null = null;
       try {
         while (translationQueue.current.size > 0) {
           const batch = [...translationQueue.current];
@@ -395,34 +396,7 @@ export default function GuideScreen() {
 
             const base = translationBaseGuide.current;
             if (base !== null && result.translations.size > 0) {
-              const next: XmltvGuide = {
-                ...base,
-                channels: base.channels.map(channel => ({
-                  ...channel,
-                  name: translations.current.get(channel.name) ?? channel.name,
-                  programs: channel.programs.map(program => ({
-                    ...program,
-                    title:
-                      translations.current.get(program.title) ?? program.title,
-                    description:
-                      translations.current.get(program.description) ??
-                      program.description,
-                    genre:
-                      translations.current.get(program.genre) ?? program.genre,
-                  })),
-                })),
-              };
-              setGuide(next);
-              setFocused(current => {
-                if (current === null) {
-                  return null;
-                }
-                return (
-                  next.channels
-                    .flatMap(channel => channel.programs)
-                    .find(program => program.id === current.id) ?? current
-                );
-              });
+              translatedGeneration = generation;
             }
             setTranslationStatus(
               result.deferredTexts.length > 0 &&
@@ -449,6 +423,38 @@ export default function GuideScreen() {
               setTranslationStatus({ kind: 'failed' });
             }
           }
+        }
+        if (
+          translatedGeneration === loadGeneration.current &&
+          translationBaseGuide.current !== null
+        ) {
+          const base = translationBaseGuide.current;
+          const next: XmltvGuide = {
+            ...base,
+            channels: base.channels.map(channel => ({
+              ...channel,
+              name: translations.current.get(channel.name) ?? channel.name,
+              programs: channel.programs.map(program => ({
+                ...program,
+                title: translations.current.get(program.title) ?? program.title,
+                description:
+                  translations.current.get(program.description) ??
+                  program.description,
+                genre: translations.current.get(program.genre) ?? program.genre,
+              })),
+            })),
+          };
+          setGuide(next);
+          setFocused(current => {
+            if (current === null) {
+              return null;
+            }
+            return (
+              next.channels
+                .flatMap(channel => channel.programs)
+                .find(program => program.id === current.id) ?? current
+            );
+          });
         }
       } finally {
         translationRunning.current = false;
@@ -943,13 +949,14 @@ export default function GuideScreen() {
     const xml = lastFetchedXml.current;
     if (xml !== null) {
       try {
-        const next = parseXmltv(xml, 'Japanese');
+        const next = parseXmltv(xml, nextLanguage);
         if (generation !== loadGeneration.current) {
           return;
         }
         applyGuide(next);
         if (nextLanguage === 'English') {
-          translateGuideInBackground(xml, parseXmltv(xml, 'English'));
+          translationXml.current = xml;
+          translationBaseGuide.current = next;
         }
       } catch (parseError) {
         if (generation === loadGeneration.current) {

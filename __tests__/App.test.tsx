@@ -8,6 +8,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import {BackHandler, Text} from 'react-native';
 import App from '../App';
 import * as liveChannels from '../src/liveChannels';
+import * as xmltv from '../src/xmltv';
 import {
   FOCUS_CURSOR_STORAGE_KEY,
   CACHED_GUIDE_STORAGE_KEY,
@@ -707,8 +708,13 @@ test('rejects a playlist that is not m3u or m3u8 and leaves the saved EPG', asyn
 });
 
 test('toggles to English and reuses lang-en programme titles', async () => {
+  let releaseTranslations: () => void = () => {};
+  const translationGate = new Promise<void>(resolve => {
+    releaseTranslations = resolve;
+  });
   const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
     if (String(input).includes('translate.googleapis.com')) {
+      await translationGate;
       return {
         ok: true,
         status: 200,
@@ -725,6 +731,7 @@ test('toggles to English and reuses lang-en programme titles', async () => {
   globalThis.fetch = fetchMock as unknown as typeof fetch;
 
   let renderer: ReactTestRenderer.ReactTestRenderer;
+  let parseXmltvSpy: jest.SpyInstance | undefined;
   try {
     await ReactTestRenderer.act(() => {
       renderer = ReactTestRenderer.create(<App />);
@@ -744,11 +751,24 @@ test('toggles to English and reuses lang-en programme titles', async () => {
         nativeEvent: { layout: { x: 0, y: 0, width: 1600, height: 800 } },
       });
     });
+    await ReactTestRenderer.act(() => {
+      renderer!.root
+        .findByProps({ accessibilityLabel: 'Open settings' })
+        .props.onPress();
+    });
+    expect(
+      renderer!.root
+        .findAll(node => typeof node.props.visible === 'boolean')
+        .some(modal => modal.props.visible),
+    ).toBe(true);
+
+    parseXmltvSpy = jest.spyOn(xmltv, 'parseXmltv');
     await ReactTestRenderer.act(async () => {
       await renderer!.root
         .findByProps({ accessibilityLabel: 'Language' })
         .props.onPress();
     });
+    await flush();
 
     expect(renderer!.root.findByProps({ children: 'Terrestrial guide' })).toBeTruthy();
     expect(renderer!.root.findByProps({ children: 'Load' })).toBeTruthy();
@@ -763,6 +783,23 @@ test('toggles to English and reuses lang-en programme titles', async () => {
     expect(
       JSON.parse((await AsyncStorage.getItem(SOURCES_STORAGE_KEY)) ?? ''),
     ).toMatchObject({ language: 'English' });
+    expect(parseXmltvSpy).toHaveBeenCalledTimes(1);
+    expect(parseXmltvSpy).toHaveBeenCalledWith(FIXTURE, 'English');
+    expect(
+      fetchMock.mock.calls.some(([request]) =>
+        String(request).includes('translate.googleapis.com'),
+      ),
+    ).toBe(true);
+
+    await ReactTestRenderer.act(() => {
+      renderer!.root.findByProps({ accessibilityLabel: 'Close' }).props.onPress();
+    });
+    expect(
+      renderer!.root
+        .findAll(node => typeof node.props.visible === 'boolean')
+        .some(modal => modal.props.visible),
+    ).toBe(false);
+    releaseTranslations();
 
     await flush();
     const labels = renderer!.root
@@ -770,6 +807,8 @@ test('toggles to English and reuses lang-en programme titles', async () => {
       .map(node => node.props.accessibilityLabel as string);
     expect(labels).toContain('Good morning, 05:00 to 06:00');
   } finally {
+    releaseTranslations();
+    parseXmltvSpy?.mockRestore();
     await ReactTestRenderer.act(() => {
       renderer!.unmount();
     });
