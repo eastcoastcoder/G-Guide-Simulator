@@ -28,8 +28,8 @@ export function copy(language: UiLanguage) {
     load: english ? 'Load' : '読込',
     emptyTitle: english ? 'Program guide' : '番組表',
     emptyBody: english
-      ? 'An XMLTV file with KonomiTV channel ids fills the grid. The EPG address is kept for the next launch. The M3U / M3U8 playlist matches TVirl channels in Live Channels and is not played by this app.'
-      : 'KonomiTV と同じチャンネル ID の XMLTV を読み込むと、時間は左右、放送局は横、番組は縦に並びます。指定した EPG は次回の起動でも使われます。M3U / M3U8 はこのアプリでは再生せず、Live Channels の TVirl チャンネルとの照合に使います。',
+      ? 'TVirl Live Channels listings provide the guide and playback when available. M3U / M3U8 and XMLTV addresses are optional overrides for identity matching and EPG data.'
+      : '利用できる場合は TVirl Live Channels の番組一覧で番組表と再生を提供します。M3U / M3U8 と XMLTV の URL は照合・EPG 用の任意の上書き設定です。',
     loadingBody: english
       ? 'Loading the program guide.'
       : '番組表を読み込んでいます。',

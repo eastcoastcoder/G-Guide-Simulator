@@ -19,6 +19,13 @@ export function channelLabels(channel: GuideChannel): {
   remote: string;
   service: string;
 } {
+  if (channel.id.startsWith('live:')) {
+    const number = channel.number.trim();
+    return {
+      remote: number,
+      service: number,
+    };
+  }
   const raw = channel.id.replace(/^xmltv:/, '');
   const tail = raw.match(/(\d+)$/);
   if (tail && tail[1].length >= 3) {

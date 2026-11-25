@@ -28,6 +28,8 @@ export interface GuideChannel {
   type: ChannelType;
   number: string;
   programs: GuideProgram[];
+  liveInputId?: string;
+  liveChannelId?: string;
 }
 
 export interface XmltvGuide {

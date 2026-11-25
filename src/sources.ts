@@ -5,7 +5,7 @@ import {
 
 /**
  * Addresses the guide keeps between launches.
- * The playlist remains stored as a TVirl identity source; this app does not play it.
+ * The playlist remains stored as an optional TVirl identity and EPG override source.
  */
 export interface GuideSources {
   epgUrl: string;

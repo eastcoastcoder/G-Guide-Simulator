@@ -22,10 +22,12 @@ jest.mock('react-native/Libraries/Modal/Modal', () => ({
 
 jest.mock('../src/liveChannels', () => ({
   listChannels: jest.fn(async () => ({ channels: [], status: 'unavailable' })),
+  listPrograms: jest.fn(async () => ({ channels: [], programs: [], status: 'unavailable' })),
   setFrame: jest.fn(),
   tune: jest.fn(),
   stop: jest.fn(),
-  openChannel: jest.fn(async () => false),
+  enterPlayback: jest.fn(),
+  exitPlayback: jest.fn(),
   subscribeStatus: jest.fn(() => null),
 }));
 
@@ -232,6 +234,63 @@ const FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
     <title lang="ja">ＢＳ番組</title>
   </programme>
 </tv>`;
+
+test('boots from TVirl listings when saved URLs are empty', async () => {
+  const now = Date.now();
+  jest.mocked(liveChannels.listPrograms).mockResolvedValue({
+    channels: [
+      {
+        id: 'live-channel',
+        inputId: 'by.stari4ek.tvirl/test',
+        displayName: '*Prefix: Live Channel',
+        displayNumber: '011',
+        internalProviderId: 'xmltv:gd011',
+      },
+    ],
+    programs: [
+      {
+        channelId: 'live-channel',
+        title: 'Live TVirl Programme',
+        description: 'Live listing description',
+        genre: 'news',
+        startMs: now - 30 * 60 * 1000,
+        endMs: now + 30 * 60 * 1000,
+      },
+    ],
+    status: 'playing',
+  });
+  let renderer: ReactTestRenderer.ReactTestRenderer;
+  try {
+    await ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(<App />);
+    });
+    await flush();
+    const grid = renderer!.root.findByProps({ testID: 'guide-grid' });
+    await ReactTestRenderer.act(() => {
+      grid.props.onLayout({
+        nativeEvent: { layout: { x: 0, y: 0, width: 1600, height: 800 } },
+      });
+    });
+    await flush();
+    expect(
+      renderer!.root.findAll(
+        node =>
+          typeof node.props.accessibilityLabel === 'string' &&
+          node.props.accessibilityLabel.startsWith('Live TVirl Programme,'),
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(renderer!.root.findAllByProps({ visible: true })).toHaveLength(0);
+  } finally {
+    jest.mocked(liveChannels.listPrograms).mockResolvedValue({
+      channels: [],
+      programs: [],
+      status: 'unavailable',
+    });
+    await ReactTestRenderer.act(() => {
+      renderer!.unmount();
+    });
+  }
+});
 
 test('renders the vertical guide shell', async () => {
   let renderer: ReactTestRenderer.ReactTestRenderer;
@@ -446,7 +505,8 @@ test('selecting the same current programme twice opens its channel', async () =>
     return null;
   });
   jest.mocked(liveChannels.tune).mockClear();
-  jest.mocked(liveChannels.openChannel).mockClear();
+  jest.mocked(liveChannels.enterPlayback).mockClear();
+  jest.mocked(liveChannels.exitPlayback).mockClear();
 
   let renderer: ReactTestRenderer.ReactTestRenderer;
   try {
@@ -545,7 +605,8 @@ test('selecting the same current programme twice opens its channel', async () =>
         .props.onPress();
     });
 
-    expect(liveChannels.openChannel).toHaveBeenCalledWith(
+    expect(liveChannels.enterPlayback).toHaveBeenCalledWith(
+      'by.stari4ek.tvirl/test',
       'other-live-channel',
     );
     expect(renderer!.root.findAllByProps({ visible: false }).length).toBeGreaterThan(0);

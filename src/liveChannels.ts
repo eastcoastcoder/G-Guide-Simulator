@@ -13,6 +13,21 @@ export interface LiveChannelListResult {
   status: LivePreviewStatus;
 }
 
+export interface LiveProgrammeRef {
+  channelId: string;
+  title: string;
+  description: string;
+  genre: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface LiveProgramListResult {
+  channels: LiveChannelRef[];
+  programs: LiveProgrammeRef[];
+  status: LivePreviewStatus;
+}
+
 const native = Platform.OS === 'android'
   ? NativeModules.LivePreview
   : null;
@@ -48,11 +63,24 @@ export function stop(): void {
   native?.stop();
 }
 
-export function openChannel(channelId: string): Promise<boolean> {
+export function enterPlayback(inputId: string, channelId: string): void {
+  native?.enterPlayback(inputId, channelId);
+}
+
+export function exitPlayback(): void {
+  native?.exitPlayback();
+}
+
+export async function listPrograms(): Promise<LiveProgramListResult> {
   if (native === null) {
-    return Promise.resolve(false);
+    return {channels: [], programs: [], status: 'unavailable'};
   }
-  return native.openChannel(channelId);
+  const result = await native.listPrograms();
+  return {
+    channels: Array.isArray(result?.channels) ? result.channels : [],
+    programs: Array.isArray(result?.programs) ? result.programs : [],
+    status: result?.status ?? 'unavailable',
+  };
 }
 
 export function subscribeStatus(

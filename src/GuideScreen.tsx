@@ -77,6 +77,7 @@ import ProgramBanner from './components/ProgramBanner';
 import GuideSettingsModal from './components/GuideSettingsModal';
 import ProgramInfoModal from './components/ProgramInfoModal';
 import { channelLabels } from './guidePresentation';
+import {guideFromLiveListings} from './liveGuide';
 
 type TranslationStatus =
   | { kind: 'translating'; textCount: number }
@@ -133,6 +134,7 @@ export default function GuideScreen() {
   const [topControlsPreferred, setTopControlsPreferred] = useState(false);
   const [focusCursorEnabled, setFocusCursorEnabled] = useState(true);
   const [livePreviewEnabled, setLivePreviewEnabled] = useState(true);
+  const [playbackActive, setPlaybackActive] = useState(false);
   const [focusCursorPosition, setFocusCursorPosition] = useState<{
     x: number;
     y: number;
@@ -146,6 +148,7 @@ export default function GuideScreen() {
   const revealFrame = useRef<number | null>(null);
   const lastMatchedRef = useRef<LiveChannelRef | null>(null);
   const selectedPreviewChannelIdRef = useRef<string | null>(null);
+  const playbackActiveRef = useRef(false);
   const guideRef = useRef<XmltvGuide | null>(null);
   const settingsVisibleRef = useRef(false);
   const infoProgramRef = useRef<{
@@ -191,6 +194,7 @@ export default function GuideScreen() {
   settingsVisibleRef.current = settingsVisible;
   infoProgramRef.current = infoProgram;
   topControlsPreferredRef.current = topControlsPreferred;
+  playbackActiveRef.current = playbackActive;
 
   function currentGuideTime(): number {
     return Date.now() + clockOffsetRef.current;
@@ -519,7 +523,11 @@ export default function GuideScreen() {
   }, [previewColumn, playlistIdentities, liveRows]);
 
   useEffect(() => {
-    if (!livePreviewEnabled || previewMatch === null) {
+    if (
+      !livePreviewEnabled ||
+      playbackActiveRef.current ||
+      previewMatch === null
+    ) {
       return;
     }
     const lastMatched = lastMatchedRef.current;
@@ -583,6 +591,9 @@ export default function GuideScreen() {
   }, []);
 
   useEffect(() => {
+    if (playbackActiveRef.current) {
+      return;
+    }
     if (!livePreviewEnabled) {
       liveChannels.stop();
       return;
@@ -704,6 +715,12 @@ export default function GuideScreen() {
   }, [dayStart, channelType, programViewport, hourHeight, scrollToken]);
 
   const handleBack = useCallback((): boolean => {
+    if (playbackActiveRef.current) {
+      playbackActiveRef.current = false;
+      setPlaybackActive(false);
+      liveChannels.exitPlayback();
+      return true;
+    }
     if (settingsVisibleRef.current) {
       settingsVisibleRef.current = false;
       setSettingsVisible(false);
@@ -1005,9 +1022,6 @@ export default function GuideScreen() {
         if (!playlistDirty.current) {
           setPlaylistUrl(sources.playlistUrl);
         }
-        setSettingsVisible(
-          sources.epgUrl.trim() === '' && sources.playlistUrl.trim() === '',
-        );
         const epgUrl = sources.epgUrl.trim();
         if (cancelled || urlDirty.current) {
           setInitialLoadSettled(true);
@@ -1015,6 +1029,38 @@ export default function GuideScreen() {
           return;
         }
         if (epgUrl === '') {
+          setSettingsVisible(false);
+          try {
+            const result = await liveChannels.listPrograms();
+            if (cancelled) {
+              return;
+            }
+            setLiveRows(result.channels);
+            setLiveStatus(result.status);
+            const liveGuide = guideFromLiveListings(
+              result.channels,
+              result.programs,
+              currentGuideTime(),
+            );
+            if (liveGuide !== null) {
+              const liveDays = listBroadcastDays(
+                liveGuide.earliestMs,
+                liveGuide.latestMs,
+              );
+              const today = broadcastDayStart(currentGuideTime());
+              setGuide(liveGuide);
+              setChannelType(liveGuide.channelTypes[0] ?? null);
+              setDayStart(
+                liveDays.includes(today) ? today : liveDays[0] ?? null,
+              );
+              setFocused(null);
+              selectedPreviewChannelIdRef.current = null;
+              setSelectedPreviewChannelId(null);
+              setScrollToken(token => token + 1);
+            }
+          } catch {
+            // Live Listings are optional; leave the guide empty.
+          }
           setInitialLoadSettled(true);
           setBootLoading(false);
           return;
@@ -1089,6 +1135,8 @@ export default function GuideScreen() {
     livePreviewDirty.current = true;
     setLivePreviewEnabled(next);
     if (!next) {
+      playbackActiveRef.current = false;
+      setPlaybackActive(false);
       liveChannels.stop();
     }
     saveLivePreviewEnabled(next).catch(caught => {
@@ -1190,17 +1238,25 @@ export default function GuideScreen() {
         setInfoProgram({ program, channelName: channel.name });
         return;
       }
-      const labels = channelLabels(channel);
-      const match = matchLiveChannel(
-        {
-          id: channel.id,
-          name: channel.name,
-          number: channel.number,
-          serviceNumber: labels.service,
-        },
-        playlistIdentities,
-        liveRows,
-      );
+      const match =
+        channel.liveInputId !== undefined &&
+        channel.liveChannelId !== undefined
+          ? {
+              id: channel.liveChannelId,
+              inputId: channel.liveInputId,
+              displayName: channel.name,
+              displayNumber: channel.number,
+            }
+          : matchLiveChannel(
+              {
+                id: channel.id,
+                name: channel.name,
+                number: channel.number,
+                serviceNumber: channelLabels(channel).service,
+              },
+              playlistIdentities,
+              liveRows,
+            );
       if (match === null) {
         selectedPreviewChannelIdRef.current = channel.id;
         setSelectedPreviewChannelId(channel.id);
@@ -1214,11 +1270,9 @@ export default function GuideScreen() {
           clearTimeout(tuneTimer.current);
           tuneTimer.current = null;
         }
-        liveChannels
-          .openChannel(match.id)
-          .catch(caughtError =>
-            console.error('Failed to open channel', caughtError),
-          );
+        playbackActiveRef.current = true;
+        setPlaybackActive(true);
+        liveChannels.enterPlayback(match.inputId, match.id);
         return;
       }
       selectedPreviewChannelIdRef.current = channel.id;
@@ -1439,6 +1493,9 @@ export default function GuideScreen() {
             isTVSelectable={false}
             style={styles.livePreview}
             onLayout={() => {
+              if (playbackActiveRef.current) {
+                return;
+              }
               previewRef.current?.measureInWindow((x, y, width, height) => {
                 if (width > 0 && height > 0) {
                   liveChannels.setFrame(x, y, width, height);
