@@ -12,12 +12,14 @@ import {
 import {chrome} from '../theme';
 import {copy, type UiLanguage} from '../copy';
 import GuideText from './GuideText';
+import type {PlaybackSource} from '../sources';
 
 interface GuideSettingsModalProps {
   visible: boolean;
   language: UiLanguage;
   focusCursorEnabled: boolean;
   livePreviewEnabled: boolean;
+  playbackSource: PlaybackSource;
   url: string;
   playlistUrl: string;
   loading: boolean;
@@ -26,6 +28,7 @@ interface GuideSettingsModalProps {
   onClose: () => void;
   onToggleFocusCursor: () => void;
   onToggleLivePreview: () => void;
+  onTogglePlaybackSource: () => void;
   onUrlChange: (value: string) => void;
   onPlaylistUrlChange: (value: string) => void;
   onLoad: () => void;
@@ -38,6 +41,7 @@ export default function GuideSettingsModal({
   language,
   focusCursorEnabled,
   livePreviewEnabled,
+  playbackSource,
   url,
   playlistUrl,
   loading,
@@ -46,6 +50,7 @@ export default function GuideSettingsModal({
   onClose,
   onToggleFocusCursor,
   onToggleLivePreview,
+  onTogglePlaybackSource,
   onUrlChange,
   onPlaylistUrlChange,
   onLoad,
@@ -86,6 +91,31 @@ export default function GuideSettingsModal({
               </View>
               <GuideText style={styles.settingValue}>
                 {focusCursorEnabled ? 'ON' : 'OFF'}
+              </GuideText>
+            </Pressable>
+            <Pressable
+              accessibilityLabel={copy(language).playbackSource}
+              accessibilityRole="switch"
+              accessibilityState={{checked: playbackSource === 'iptv'}}
+              testID="playback-source-setting"
+              onPress={onTogglePlaybackSource}
+              style={({focused: tvFocused}) => [
+                styles.setting,
+                tvFocused && styles.focusedControl,
+              ]}
+            >
+              <View style={styles.settingCopy}>
+                <GuideText style={styles.fieldLabel}>
+                  {copy(language).playbackSource}
+                </GuideText>
+                <GuideText style={styles.settingHint}>
+                  {copy(language).playbackSourceHint}
+                </GuideText>
+              </View>
+              <GuideText style={styles.settingValue}>
+                {playbackSource === 'iptv'
+                  ? copy(language).playbackSourceIptv
+                  : copy(language).playbackSourceLive}
               </GuideText>
             </Pressable>
             <Pressable

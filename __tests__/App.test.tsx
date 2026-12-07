@@ -25,11 +25,77 @@ jest.mock('../src/liveChannels', () => ({
   listPrograms: jest.fn(async () => ({ channels: [], programs: [], status: 'unavailable' })),
   setFrame: jest.fn(),
   tune: jest.fn(),
+  playStream: jest.fn(),
   stop: jest.fn(),
   enterPlayback: jest.fn(),
+  enterStreamPlayback: jest.fn(),
   exitPlayback: jest.fn(),
   subscribeStatus: jest.fn(() => null),
 }));
+
+class TestXMLHttpRequest {
+  status = 0;
+  responseText = '';
+  onprogress: ((event: ProgressEvent) => void) | null = null;
+  onload: ((event: ProgressEvent) => void) | null = null;
+  onerror: ((event: ProgressEvent) => void) | null = null;
+  onabort: ((event: ProgressEvent) => void) | null = null;
+  responseType = '';
+  private url = '';
+  private controller: AbortController | null = null;
+  private aborted = false;
+  private headers: {get: (name: string) => string | null} | null = null;
+
+  open(_method: string, url: string): void {
+    this.url = url;
+  }
+
+  send(): void {
+    this.controller = new AbortController();
+    globalThis
+      .fetch(this.url, {signal: this.controller.signal})
+      .then(async response => {
+        if (this.aborted) {
+          return;
+        }
+        this.status = response.status;
+        this.headers = response.headers;
+        this.responseText = await response.text();
+        const total = this.responseText.length;
+        this.onprogress?.({
+          loaded: total,
+          total,
+          lengthComputable: true,
+        } as ProgressEvent);
+        this.onload?.({} as ProgressEvent);
+      })
+      .catch(() => {
+        if (!this.aborted) {
+          this.onerror?.({} as ProgressEvent);
+        }
+      });
+  }
+
+  abort(): void {
+    this.aborted = true;
+    this.controller?.abort();
+    this.onabort?.({} as ProgressEvent);
+  }
+
+  getResponseHeader(name: string): string | null {
+    return this.headers?.get(name) ?? null;
+  }
+}
+
+const originalXMLHttpRequest = globalThis.XMLHttpRequest;
+beforeAll(() => {
+  globalThis.XMLHttpRequest =
+    TestXMLHttpRequest as unknown as typeof XMLHttpRequest;
+});
+
+afterAll(() => {
+  globalThis.XMLHttpRequest = originalXMLHttpRequest;
+});
 
 beforeEach(async () => {
   await AsyncStorage.clear();
@@ -91,6 +157,7 @@ test('shows a matching cached guide before a deferred refresh replaces it', asyn
         text: async () => FIXTURE.replace('おはよう', '更新番組'),
       });
       await flush();
+      await flush();
     });
     expect(
       renderer!.root.findAll(
@@ -122,7 +189,16 @@ test('ignores an EPG mismatch cache and shows loading while fetch is pending', a
       xml: FIXTURE,
     }),
   );
-  const fetchMock = jest.fn(() => new Promise<never>(() => undefined));
+  const fetchMock = jest.fn(
+    (_url: RequestInfo | URL, options?: RequestInit) =>
+      new Promise<never>((_resolve, reject) => {
+        options?.signal?.addEventListener(
+          'abort',
+          () => reject(new Error('aborted')),
+          {once: true},
+        );
+      }),
+  );
   const originalFetch = globalThis.fetch;
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   let renderer: ReactTestRenderer.ReactTestRenderer;
@@ -131,6 +207,24 @@ test('ignores an EPG mismatch cache and shows loading while fetch is pending', a
       renderer = ReactTestRenderer.create(<App />);
     });
     await flush();
+    expect(
+      renderer!.root.findByProps({testID: 'guide-loading-progress'}),
+    ).toBeTruthy();
+    const settingsButton = renderer!.root.findByProps({
+      testID: 'settings-button',
+    });
+    expect(settingsButton.props.accessibilityLabel).toBe('Open settings');
+    expect(settingsButton.props.isTVSelectable).toBe(true);
+    expect(settingsButton.props.focusable).toBe(true);
+    expect(settingsButton.props.hasTVPreferredFocus).toBe(true);
+    expect(renderer!.root.findAllByProps({visible: true})).toHaveLength(0);
+    await ReactTestRenderer.act(() => {
+      settingsButton.props.onPressIn();
+    });
+    expect(renderer!.root.findByProps({visible: true})).toBeTruthy();
+    expect(
+      renderer!.root.findByProps({testID: 'playback-source-setting'}),
+    ).toBeTruthy();
     expect(
       renderer!.root.findAll(
         node => node.props.children === '番組表を読み込んでいます。',
@@ -146,6 +240,7 @@ test('ignores an EPG mismatch cache and shows loading while fetch is pending', a
     await ReactTestRenderer.act(() => {
       renderer!.unmount();
     });
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     globalThis.fetch = originalFetch;
   }
 });
@@ -166,7 +261,7 @@ test('hardware back clears programme focus and prefers the selected day', async 
       hardwareBack = handler as () => boolean;
       return {remove: jest.fn()};
     });
-  const fetchMock = jest.fn(async () => ({
+  const fetchMock = jest.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => ({
     ok: true,
     status: 200,
     text: async () => FIXTURE,
@@ -236,6 +331,7 @@ const FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
 </tv>`;
 
 test('boots from TVirl listings when saved URLs are empty', async () => {
+  await AsyncStorage.setItem('g-guide.playback-source', 'live');
   const now = Date.now();
   jest.mocked(liveChannels.listPrograms).mockResolvedValue({
     channels: [
@@ -365,7 +461,7 @@ test('settings are enabled by default and persist changes', async () => {
 });
 
 test('loads XMLTV into a station row with programmes', async () => {
-  const fetchMock = jest.fn(async () => ({
+  const fetchMock = jest.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => ({
     ok: true,
     status: 200,
     text: async () => FIXTURE,
@@ -388,11 +484,18 @@ test('loads XMLTV into a station row with programmes', async () => {
     await ReactTestRenderer.act(async () => {
       await load.props.onPress();
     });
+    await flush();
     const grid = renderer!.root.findByProps({ testID: 'guide-grid' });
     await ReactTestRenderer.act(() => {
       grid.props.onLayout({
         nativeEvent: { layout: { x: 0, y: 0, width: 1600, height: 800 } },
       });
+    });
+    const nextDayButton = renderer!.root.findByProps({
+      accessibilityLabel: '翌日の番組表',
+    });
+    await ReactTestRenderer.act(() => {
+      nextDayButton.props.onPress();
     });
     await ReactTestRenderer.act(async () => {
       await new Promise<void>(resolve => {
@@ -400,7 +503,11 @@ test('loads XMLTV into a station row with programmes', async () => {
       });
     });
 
-    expect(fetchMock).toHaveBeenCalledWith('https://example.test/epg.xml');
+    expect(
+      fetchMock.mock.calls.some(([request]) =>
+        String(request).endsWith('/epg.xml'),
+      ),
+    ).toBe(true);
     expect(
       JSON.parse((await AsyncStorage.getItem(SOURCES_STORAGE_KEY)) ?? ''),
     ).toEqual({
@@ -446,6 +553,7 @@ test('loads XMLTV into a station row with programmes', async () => {
 });
 
 test('selecting the same current programme twice opens its channel', async () => {
+  await AsyncStorage.setItem('g-guide.playback-source', 'live');
   const start = new Date(Date.now() - 15 * 60 * 1000)
     .toISOString()
     .replace(/[-:T]/g, '')
@@ -471,7 +579,7 @@ test('selecting the same current programme twice opens its channel', async () =>
       <desc lang="ja">Live Channels にない</desc>
     </programme>
   </tv>`;
-  const fetchMock = jest.fn(async () => ({
+  const fetchMock = jest.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => ({
     ok: true,
     status: 200,
     text: async () => currentFixture,
@@ -664,9 +772,11 @@ test('auto-populates and loads EPG from the M3U header', async () => {
     expect(
       renderer!.root.findByProps({ placeholder: 'XMLTV URL' }).props.value,
     ).toBe('https://example.test/auto.xml');
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://example.test/auto.xml',
-    );
+    expect(
+      fetchMock.mock.calls.some(([request]) =>
+        String(request).endsWith('/auto.xml'),
+      ),
+    ).toBe(true);
     expect(renderer!.root.findByProps({ testID: 'guide-grid' })).toBeTruthy();
     expect(renderer!.root.findAllByProps({ visible: true })).toHaveLength(0);
   } finally {
@@ -685,7 +795,7 @@ test('loads a saved EPG on the next launch and keeps the playlist', async () => 
       playlistUrl: 'https://example.test/channels.m3u8',
     }),
   );
-  const fetchMock = jest.fn(async () => ({
+  const fetchMock = jest.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => ({
     ok: true,
     status: 200,
     text: async () => FIXTURE,
@@ -700,7 +810,11 @@ test('loads a saved EPG on the next launch and keeps the playlist', async () => 
     });
     await flush();
 
-    expect(fetchMock).toHaveBeenCalledWith('https://example.test/saved.xml');
+    expect(
+      fetchMock.mock.calls.some(([request]) =>
+        String(request).endsWith('/saved.xml'),
+      ),
+    ).toBe(true);
     expect(
       renderer!.root.findByProps({ placeholder: 'XMLTV URL' }).props.value,
     ).toBe('https://example.test/saved.xml');
@@ -723,7 +837,7 @@ test('rejects a playlist that is not m3u or m3u8 and leaves the saved EPG', asyn
       playlistUrl: '',
     }),
   );
-  const fetchMock = jest.fn(async () => ({
+  const fetchMock = jest.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => ({
     ok: true,
     status: 200,
     text: async () => FIXTURE,
@@ -878,7 +992,7 @@ test('toggles to English and reuses lang-en programme titles', async () => {
 });
 
 test('rendered guide remains available when setItem rejects', async () => {
-  const fetchMock = jest.fn(async () => ({
+  const fetchMock = jest.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => ({
     ok: true,
     status: 200,
     text: async () => FIXTURE,
@@ -930,7 +1044,7 @@ test('restores saved English language with the saved EPG', async () => {
       language: 'English',
     }),
   );
-  const fetchMock = jest.fn(async () => ({
+  const fetchMock = jest.fn(async (_input: RequestInfo | URL, _options?: RequestInit) => ({
     ok: true,
     status: 200,
     text: async () => FIXTURE,
@@ -944,7 +1058,11 @@ test('restores saved English language with the saved EPG', async () => {
       renderer = ReactTestRenderer.create(<App />);
     });
     await flush();
-    expect(fetchMock).toHaveBeenCalledWith('https://example.test/saved.xml');
+    expect(
+      fetchMock.mock.calls.some(([request]) =>
+        String(request).endsWith('/saved.xml'),
+      ),
+    ).toBe(true);
     expect(renderer!.root.findByProps({ children: 'Terrestrial guide' })).toBeTruthy();
   } finally {
     await ReactTestRenderer.act(() => {

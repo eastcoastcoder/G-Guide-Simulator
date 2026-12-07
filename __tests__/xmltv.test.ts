@@ -163,6 +163,102 @@ describe('classifyChannel', () => {
 });
 
 describe('fetchXmltvGuide', () => {
+  test('reports loaded and total bytes during an XMLTV download', async () => {
+    class ProgressXMLHttpRequest {
+      status = 200;
+      responseText = FIXTURE;
+      responseType = '';
+      onprogress: ((event: ProgressEvent) => void) | null = null;
+      onload: ((event: ProgressEvent) => void) | null = null;
+      onerror: ((event: ProgressEvent) => void) | null = null;
+      onabort: ((event: ProgressEvent) => void) | null = null;
+
+      open(): void {}
+
+      send(): void {
+        this.onprogress?.({
+          loaded: 25,
+          total: 100,
+          lengthComputable: true,
+        } as ProgressEvent);
+        this.onload?.({} as ProgressEvent);
+      }
+
+      abort(): void {
+        this.onabort?.({} as ProgressEvent);
+      }
+
+      getResponseHeader(): string | null {
+        return null;
+      }
+    }
+
+    const originalXMLHttpRequest = globalThis.XMLHttpRequest;
+    globalThis.XMLHttpRequest =
+      ProgressXMLHttpRequest as unknown as typeof XMLHttpRequest;
+    const onDownloadProgress = jest.fn();
+
+    try {
+      const guide = await fetchXmltvGuide(
+        'https://example.test/epg.xml',
+        'Japanese',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        onDownloadProgress,
+      );
+
+      expect(guide.channels).toHaveLength(5);
+      expect(onDownloadProgress).toHaveBeenNthCalledWith(1, {
+        loadedBytes: 25,
+        totalBytes: 100,
+      });
+      expect(onDownloadProgress).toHaveBeenLastCalledWith({
+        loadedBytes: 100,
+        totalBytes: 100,
+      });
+    } finally {
+      globalThis.XMLHttpRequest = originalXMLHttpRequest;
+    }
+  });
+
+  test('times out a stalled XMLTV request', async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchMock = jest.fn(
+      (_url: RequestInfo | URL, options?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          options?.signal?.addEventListener(
+            'abort',
+            () => reject(new Error('aborted')),
+            {once: true},
+          );
+        }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    jest.useFakeTimers();
+
+    try {
+      const request = fetchXmltvGuide('https://example.test/epg.xml');
+      const timedOut = request.then(
+        () => false,
+        error =>
+          error instanceof Error &&
+          error.message === 'XMLTV EPG request timed out after 30000ms.',
+      );
+      await jest.advanceTimersByTimeAsync(30_000);
+      expect(await timedOut).toBe(true);
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://example.test/epg.xml',
+        expect.objectContaining({signal: expect.anything()}),
+      );
+    } finally {
+      jest.useRealTimers();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   test('reports the server Date header as the synchronized current time', async () => {
     const originalFetch = globalThis.fetch;
     const serverTimeMs = Date.UTC(2026, 10, 18, 12, 0, 0);

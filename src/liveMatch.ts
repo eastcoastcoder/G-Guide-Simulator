@@ -3,6 +3,7 @@ export interface PlaylistIdentity {
   tvgName?: string;
   tvgChno?: string;
   title: string;
+  streamUrl?: string;
 }
 
 export interface LiveChannelRef {
@@ -67,7 +68,9 @@ function playlistAttributes(line: string): Record<string, string> {
 
 export function parsePlaylistIdentities(m3u: string): PlaylistIdentity[] {
   const identities: PlaylistIdentity[] = [];
-  for (const rawLine of m3u.split(/\r?\n/)) {
+  const lines = m3u.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index += 1) {
+    const rawLine = lines[index];
     const line = rawLine.trim();
     if (!line.startsWith('#EXTINF')) {
       continue;
@@ -82,14 +85,84 @@ export function parsePlaylistIdentities(m3u: string): PlaylistIdentity[] {
       continue;
     }
     const attributes = playlistAttributes(header);
+    let streamUrl: string | undefined;
+    for (let nextIndex = index + 1; nextIndex < lines.length; nextIndex += 1) {
+      const candidate = lines[nextIndex].trim();
+      if (candidate === '') {
+        continue;
+      }
+      if (candidate.startsWith('#')) {
+        continue;
+      }
+      streamUrl = candidate;
+      index = nextIndex;
+      break;
+    }
     identities.push({
       tvgId: attributes['tvg-id'] || undefined,
       tvgName: attributes['tvg-name'] || undefined,
       tvgChno: attributes['tvg-chno'] || undefined,
       title,
+      streamUrl,
     });
   }
   return identities;
+}
+
+function playableStreamUrl(value: string | undefined): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+}
+
+export function matchPlaylistStream(
+  guide: GuideChannelIdentity,
+  playlist: PlaylistIdentity[],
+): string | null {
+  const guideId = normalizeChannelId(guide.id);
+
+  for (const identity of playlist) {
+    if (
+      guideId !== '' &&
+      identity.tvgId !== undefined &&
+      normalizeChannelId(identity.tvgId) === guideId
+    ) {
+      const streamUrl = playableStreamUrl(identity.streamUrl);
+      if (streamUrl !== null) {
+        return streamUrl;
+      }
+    }
+  }
+
+  for (const identity of playlist) {
+    if (
+      namesMatch(identity.title, guide.name) ||
+      (identity.tvgName !== undefined &&
+        namesMatch(identity.tvgName, guide.name))
+    ) {
+      const streamUrl = playableStreamUrl(identity.streamUrl);
+      if (streamUrl !== null) {
+        return streamUrl;
+      }
+    }
+  }
+
+  const serviceNumber = (guide.serviceNumber ?? guide.number).trim();
+  for (const identity of playlist) {
+    if (
+      identity.tvgChno !== undefined &&
+      (identity.tvgChno.trim() === serviceNumber ||
+        identity.tvgChno.trim() === guide.number.trim())
+    ) {
+      const streamUrl = playableStreamUrl(identity.streamUrl);
+      if (streamUrl !== null) {
+        return streamUrl;
+      }
+    }
+  }
+  return null;
 }
 
 export function parsePlaylistEpgUrl(m3u: string): string | null {

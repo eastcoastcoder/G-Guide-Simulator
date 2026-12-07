@@ -44,13 +44,16 @@ import {
 import {
   loadFocusCursorEnabled,
   loadLivePreviewEnabled,
+  loadPlaybackSource,
   loadSources,
   loadCachedGuide,
   playlistProblem,
   saveCachedGuide,
   saveFocusCursorEnabled,
   saveLivePreviewEnabled,
+  savePlaybackSource,
   saveSources,
+  type PlaybackSource,
 } from './sources';
 import { copy, type UiLanguage } from './copy';
 import {
@@ -59,6 +62,7 @@ import {
   type ChannelType,
   type GuideChannel,
   type GuideProgram,
+  type XmltvDownloadProgress,
   type XmltvGuide,
 } from './xmltv';
 import { translateTextsToEnglish } from './translation';
@@ -66,6 +70,7 @@ import * as liveChannels from './liveChannels';
 import type { LivePreviewStatus } from './liveChannels';
 import {
   matchLiveChannel,
+  matchPlaylistStream,
   parsePlaylistEpgUrl,
   parsePlaylistIdentities,
   type LiveChannelRef,
@@ -93,6 +98,51 @@ interface GuideActions {
   cycleChannelType: () => void;
 }
 
+function GuideLoadingProgress({
+  language,
+  progress,
+}: {
+  language: UiLanguage;
+  progress: XmltvDownloadProgress | null;
+}) {
+  const totalBytes = progress?.totalBytes;
+  const percent =
+    progress === null ||
+    totalBytes === null ||
+    totalBytes === undefined ||
+    totalBytes <= 0
+      ? null
+      : Math.min(100, Math.floor((progress.loadedBytes / totalBytes) * 100));
+  return (
+    <>
+      <View
+        testID="guide-loading-progress"
+        accessibilityRole="progressbar"
+        accessibilityValue={
+          percent === null ? undefined : { min: 0, max: 100, now: percent }
+        }
+        style={styles.loadingProgressTrack}
+      >
+        <View
+          style={[
+            styles.loadingProgressSegment,
+            { width: `${percent ?? 0}%` },
+          ]}
+        />
+      </View>
+      <Text style={styles.loadingProgressLabel}>
+        {percent !== null
+          ? copy(language).loadingProgress(percent)
+          : progress !== null
+          ? copy(language).loadingBytes(
+              Math.ceil(progress.loadedBytes / 1024),
+            )
+          : copy(language).loadingBody}
+      </Text>
+    </>
+  );
+}
+
 export default function GuideScreen() {
   const insets = useSafeAreaInsets();
   const windowDimensions = useWindowDimensions();
@@ -103,6 +153,8 @@ export default function GuideScreen() {
   const [channelType, setChannelType] = useState<ChannelType | null>(null);
   const [dayStart, setDayStart] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [xmltvProgress, setXmltvProgress] =
+    useState<XmltvDownloadProgress | null>(null);
   const [initialLoadSettled, setInitialLoadSettled] = useState(false);
   const [bootLoading, setBootLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -130,10 +182,13 @@ export default function GuideScreen() {
   >([]);
   const [liveStatus, setLiveStatus] =
     useState<LivePreviewStatus>('unavailable');
+  const [streamUnavailable, setStreamUnavailable] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [topControlsPreferred, setTopControlsPreferred] = useState(false);
   const [focusCursorEnabled, setFocusCursorEnabled] = useState(true);
   const [livePreviewEnabled, setLivePreviewEnabled] = useState(true);
+  const [playbackSource, setPlaybackSource] =
+    useState<PlaybackSource>('iptv');
   const [playbackActive, setPlaybackActive] = useState(false);
   const [focusCursorPosition, setFocusCursorPosition] = useState<{
     x: number;
@@ -142,11 +197,13 @@ export default function GuideScreen() {
   const screenRef = useRef<View>(null);
   const focusCursorDirty = useRef(false);
   const livePreviewDirty = useRef(false);
+  const playbackSourceDirty = useRef(false);
   const previewRef = useRef<View>(null);
   const epgFocusEngagedRef = useRef(false);
   const tuneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const revealFrame = useRef<number | null>(null);
   const lastMatchedRef = useRef<LiveChannelRef | null>(null);
+  const lastStreamUrlRef = useRef<string | null>(null);
   const selectedPreviewChannelIdRef = useRef<string | null>(null);
   const playbackActiveRef = useRef(false);
   const guideRef = useRef<XmltvGuide | null>(null);
@@ -164,6 +221,7 @@ export default function GuideScreen() {
   const timeRightRef = useRef<ScrollView>(null);
   const horizontalRef = useRef<ScrollView>(null);
   const urlRef = useRef<TextInput>(null);
+  const guideFetchController = useRef<AbortController | null>(null);
   const urlDirty = useRef(false);
   const playlistDirty = useRef(false);
   const lastFetchedXml = useRef<string | null>(null);
@@ -505,8 +563,8 @@ export default function GuideScreen() {
   const previewColumn =
     selectedPreviewColumn ?? onAirEntry?.channel ?? laidOut[0]?.channel ?? null;
 
-  const previewMatch = useMemo(() => {
-    if (previewColumn === null) {
+  const previewLiveMatch = useMemo(() => {
+    if (playbackSource !== 'live' || previewColumn === null) {
       return null;
     }
     const labels = channelLabels(previewColumn);
@@ -520,36 +578,80 @@ export default function GuideScreen() {
       playlistIdentities,
       liveRows,
     );
-  }, [previewColumn, playlistIdentities, liveRows]);
+  }, [playbackSource, previewColumn, playlistIdentities, liveRows]);
+
+  const previewStreamUrl = useMemo(() => {
+    if (playbackSource !== 'iptv' || previewColumn === null) {
+      return null;
+    }
+    const labels = channelLabels(previewColumn);
+    return matchPlaylistStream(
+      {
+        id: previewColumn.id,
+        name: previewColumn.name,
+        number: previewColumn.number,
+        serviceNumber: labels.service,
+      },
+      playlistIdentities,
+    );
+  }, [playbackSource, previewColumn, playlistIdentities]);
+
+  const previewMatch = useMemo(() => {
+    if (playbackSource === 'iptv') {
+      return previewStreamUrl;
+    }
+    if (previewColumn === null) {
+      return null;
+    }
+    return previewLiveMatch;
+  }, [playbackSource, previewColumn, previewStreamUrl, previewLiveMatch]);
 
   useEffect(() => {
     if (
       !livePreviewEnabled ||
-      playbackActiveRef.current ||
-      previewMatch === null
-    ) {
-      return;
-    }
-    const lastMatched = lastMatchedRef.current;
-    if (
-      lastMatched?.inputId === previewMatch.inputId &&
-      lastMatched.id === previewMatch.id
+      playbackActiveRef.current
     ) {
       return;
     }
     if (tuneTimer.current !== null) {
       clearTimeout(tuneTimer.current);
     }
+    if (previewMatch === null) {
+      lastMatchedRef.current = null;
+      lastStreamUrlRef.current = null;
+      return;
+    }
     tuneTimer.current = setTimeout(() => {
-      lastMatchedRef.current = previewMatch;
-      liveChannels.tune(previewMatch.inputId, previewMatch.id);
+      if (playbackSource === 'iptv') {
+        if (typeof previewMatch !== 'string') {
+          return;
+        }
+        if (lastStreamUrlRef.current === previewMatch) {
+          return;
+        }
+        lastStreamUrlRef.current = previewMatch;
+        liveChannels.playStream(previewMatch);
+      } else {
+        if (typeof previewMatch === 'string') {
+          return;
+        }
+        const lastMatched = lastMatchedRef.current;
+        if (
+          lastMatched?.inputId === previewMatch.inputId &&
+          lastMatched.id === previewMatch.id
+        ) {
+          return;
+        }
+        lastMatchedRef.current = previewMatch;
+        liveChannels.tune(previewMatch.inputId, previewMatch.id);
+      }
     }, 250);
     return () => {
       if (tuneTimer.current !== null) {
         clearTimeout(tuneTimer.current);
       }
     };
-  }, [previewMatch, livePreviewEnabled]);
+  }, [previewMatch, livePreviewEnabled, playbackSource]);
 
   const preferredId = useMemo(() => {
     if (dayStart === null) {
@@ -608,12 +710,20 @@ export default function GuideScreen() {
   useEffect(() => {
     const subscription = liveChannels.subscribeStatus(status => {
       setLiveStatus(status);
+      if (playbackSource === 'iptv') {
+        setStreamUnavailable(status === 'unavailable');
+      }
     });
     return () => subscription?.remove();
-  }, []);
+  }, [playbackSource]);
 
   useEffect(() => {
     let cancelled = false;
+    if (playbackSource !== 'live') {
+      setLiveRows([]);
+      setLiveStatus('unavailable');
+      return;
+    }
     async function refreshLive() {
       const result = await liveChannels.listChannels();
       if (!cancelled) {
@@ -631,7 +741,7 @@ export default function GuideScreen() {
       cancelled = true;
       subscription.remove();
     };
-  }, [guide]);
+  }, [guide, playbackSource]);
 
   useEffect(() => {
     let cancelled = false;
@@ -745,6 +855,17 @@ export default function GuideScreen() {
   }, []);
 
   const onRemote = useCallback((event: HWEvent) => {
+    if (
+      event.eventType === 'select' &&
+      guideRef.current === null &&
+      !settingsVisibleRef.current
+    ) {
+      settingsVisibleRef.current = true;
+      topControlsPreferredRef.current = false;
+      setTopControlsPreferred(false);
+      setSettingsVisible(true);
+      return;
+    }
     if (event.eventKeyAction === 0) {
       return;
     }
@@ -774,10 +895,14 @@ export default function GuideScreen() {
     epgUrl: string,
     loadLanguage: UiLanguage = language,
   ): Promise<boolean> {
+    guideFetchController.current?.abort();
+    const requestController = new AbortController();
+    guideFetchController.current = requestController;
     const generation = loadGeneration.current + 1;
     loadGeneration.current = generation;
     clearTranslationRetry();
     setLoading(true);
+    setXmltvProgress(null);
     setError(null);
     setTranslationStatus(null);
     translationXml.current = null;
@@ -800,6 +925,10 @@ export default function GuideScreen() {
           clockOffsetRef.current = serverTimeMs - Date.now();
           setNow(currentGuideTime());
         },
+        undefined,
+        undefined,
+        requestController.signal,
+        setXmltvProgress,
       );
       if (generation !== loadGeneration.current) {
         return false;
@@ -827,6 +956,9 @@ export default function GuideScreen() {
       }
       return false;
     } finally {
+      if (guideFetchController.current === requestController) {
+        guideFetchController.current = null;
+      }
       if (generation === loadGeneration.current) {
         setLoading(false);
       }
@@ -1010,10 +1142,25 @@ export default function GuideScreen() {
           setError(caught instanceof Error ? caught.message : String(caught));
         }
       });
+    loadPlaybackSource()
+      .then(source => {
+        if (!cancelled && !playbackSourceDirty.current) {
+          setPlaybackSource(source);
+        }
+      })
+      .catch(caught => {
+        if (!cancelled) {
+          setError(caught instanceof Error ? caught.message : String(caught));
+        }
+      });
     loadSources()
       .then(async sources => {
         if (cancelled) {
           return;
+        }
+        const bootPlaybackSource = await loadPlaybackSource();
+        if (!cancelled && !playbackSourceDirty.current) {
+          setPlaybackSource(bootPlaybackSource);
         }
         setLanguage(sources.language ?? 'Japanese');
         if (!urlDirty.current) {
@@ -1030,6 +1177,11 @@ export default function GuideScreen() {
         }
         if (epgUrl === '') {
           setSettingsVisible(false);
+          if (bootPlaybackSource !== 'live') {
+            setInitialLoadSettled(true);
+            setBootLoading(false);
+            return;
+          }
           try {
             const result = await liveChannels.listPrograms();
             if (cancelled) {
@@ -1099,6 +1251,7 @@ export default function GuideScreen() {
       .catch(() => undefined);
     return () => {
       cancelled = true;
+      guideFetchController.current?.abort();
       loadGeneration.current += 1;
     };
   }, []);
@@ -1140,6 +1293,26 @@ export default function GuideScreen() {
       liveChannels.stop();
     }
     saveLivePreviewEnabled(next).catch(caught => {
+      setError(
+        `${caught instanceof Error ? caught.message : String(caught)}: ${
+          copy(language).settingSaveFailure
+        }`,
+      );
+    });
+  }
+
+  function togglePlaybackSource() {
+    const next: PlaybackSource =
+      playbackSource === 'iptv' ? 'live' : 'iptv';
+    playbackSourceDirty.current = true;
+    if (tuneTimer.current !== null) {
+      clearTimeout(tuneTimer.current);
+      tuneTimer.current = null;
+    }
+    liveChannels.stop();
+    setPlaybackSource(next);
+    setStreamUnavailable(false);
+    savePlaybackSource(next).catch(caught => {
       setError(
         `${caught instanceof Error ? caught.message : String(caught)}: ${
           copy(language).settingSaveFailure
@@ -1238,16 +1411,9 @@ export default function GuideScreen() {
         setInfoProgram({ program, channelName: channel.name });
         return;
       }
-      const match =
-        channel.liveInputId !== undefined &&
-        channel.liveChannelId !== undefined
-          ? {
-              id: channel.liveChannelId,
-              inputId: channel.liveInputId,
-              displayName: channel.name,
-              displayNumber: channel.number,
-            }
-          : matchLiveChannel(
+      const streamUrl =
+        playbackSource === 'iptv'
+          ? matchPlaylistStream(
               {
                 id: channel.id,
                 name: channel.name,
@@ -1255,9 +1421,35 @@ export default function GuideScreen() {
                 serviceNumber: channelLabels(channel).service,
               },
               playlistIdentities,
-              liveRows,
-            );
-      if (match === null) {
+            )
+          : null;
+      const match =
+        playbackSource === 'live'
+          ? channel.liveInputId !== undefined &&
+            channel.liveChannelId !== undefined
+            ? {
+                id: channel.liveChannelId,
+                inputId: channel.liveInputId,
+                displayName: channel.name,
+                displayNumber: channel.number,
+              }
+            : matchLiveChannel(
+                {
+                  id: channel.id,
+                  name: channel.name,
+                  number: channel.number,
+                  serviceNumber: channelLabels(channel).service,
+                },
+                playlistIdentities,
+                liveRows,
+              )
+          : null;
+      if (playbackSource === 'iptv' && streamUrl === null) {
+        selectedPreviewChannelIdRef.current = channel.id;
+        setSelectedPreviewChannelId(channel.id);
+        return;
+      }
+      if (playbackSource === 'live' && match === null) {
         selectedPreviewChannelIdRef.current = channel.id;
         setSelectedPreviewChannelId(channel.id);
         return;
@@ -1272,13 +1464,17 @@ export default function GuideScreen() {
         }
         playbackActiveRef.current = true;
         setPlaybackActive(true);
-        liveChannels.enterPlayback(match.inputId, match.id);
+        if (playbackSource === 'iptv' && streamUrl !== null) {
+          liveChannels.enterStreamPlayback(streamUrl);
+        } else if (match !== null) {
+          liveChannels.enterPlayback(match.inputId, match.id);
+        }
         return;
       }
       selectedPreviewChannelIdRef.current = channel.id;
       setSelectedPreviewChannelId(channel.id);
     },
-    [playlistIdentities, liveRows, selectedPreviewChannelId],
+    [playlistIdentities, liveRows, selectedPreviewChannelId, playbackSource],
   );
 
   function selectDay(next: number | undefined) {
@@ -1330,6 +1526,12 @@ export default function GuideScreen() {
     gridSize.height > 0 && gridSize.width > 0 && dayStart !== null;
   const marks = dayStart === null ? [] : hourMarks(dayStart);
 
+  function openSettings() {
+    settingsVisibleRef.current = true;
+    setTopControlsPreferred(false);
+    setSettingsVisible(true);
+  }
+
   return (
     <View
       ref={screenRef}
@@ -1347,15 +1549,17 @@ export default function GuideScreen() {
         <Text style={styles.stamp}>{formatHeaderStamp(now, language)}</Text>
         <Pressable
           ref={settingsButtonRef}
+          testID="settings-button"
           accessibilityLabel={copy(language).settingsAccessibility}
-          isTVSelectable={topControlsPreferred}
+          accessibilityRole="button"
+          focusable={guide === null || topControlsPreferred}
+          isTVSelectable={topControlsPreferred || guide === null}
+          hasTVPreferredFocus={guide === null && !settingsVisible}
           nextFocusDown={
             findNodeHandle(selectedDayRef.current) ?? undefined
           }
-          onPress={() => {
-            setTopControlsPreferred(false);
-            setSettingsVisible(true);
-          }}
+          onPressIn={openSettings}
+          onPress={openSettings}
           style={({ focused: tvFocused }) => [
             styles.settingsButton,
             tvFocused && styles.focusedControl,
@@ -1506,12 +1710,13 @@ export default function GuideScreen() {
               });
             }}
           >
-            {liveStatus === 'permission' ||
-            ((liveRows.length === 0 || liveStatus === 'unavailable') &&
-              previewMatch === null) ||
-            (previewMatch === null &&
-              previewColumn !== null &&
-              liveStatus !== 'tuning') ? (
+            {playbackSource === 'live' &&
+            (liveStatus === 'permission' ||
+              ((liveRows.length === 0 || liveStatus === 'unavailable') &&
+                previewMatch === null) ||
+              (previewMatch === null &&
+                previewColumn !== null &&
+                liveStatus !== 'tuning')) ? (
               <View style={styles.liveCaption} pointerEvents="none">
                 <Text style={styles.liveCaptionText}>
                   {liveStatus === 'permission'
@@ -1527,6 +1732,23 @@ export default function GuideScreen() {
                       )}
                 </Text>
               </View>
+            ) : playbackSource === 'iptv' &&
+              (playlistIdentities.length === 0 ||
+                streamUnavailable ||
+                previewMatch === null) &&
+              previewColumn !== null ? (
+              <View style={styles.liveCaption} pointerEvents="none">
+                <Text style={styles.liveCaptionText}>
+                  {playlistIdentities.length === 0
+                    ? copy(language).emptyPlaylist
+                    : streamUnavailable
+                    ? copy(language).streamUnavailable
+                    : copy(language).notInPlaylist(
+                        previewColumn.name.trim() ||
+                          channelLabels(previewColumn).service,
+                      )}
+                </Text>
+              </View>
             ) : null}
           </View>
         ) : null}
@@ -1536,8 +1758,9 @@ export default function GuideScreen() {
       </View>
 
       {guide === null && (!initialLoadSettled || bootLoading) ? (
-        <View style={styles.empty}>
+        <View pointerEvents="box-none" style={styles.empty}>
           <Text style={styles.emptyBody}>{copy(language).loadingBody}</Text>
+          <GuideLoadingProgress language={language} progress={xmltvProgress} />
         </View>
       ) : guide === null && error === null ? (
         <View style={styles.empty}>
@@ -1674,6 +1897,7 @@ export default function GuideScreen() {
         language={language}
         focusCursorEnabled={focusCursorEnabled}
         livePreviewEnabled={livePreviewEnabled}
+        playbackSource={playbackSource}
         url={url}
         playlistUrl={playlistUrl}
         loading={loading}
@@ -1694,6 +1918,7 @@ export default function GuideScreen() {
         }}
         onToggleFocusCursor={toggleFocusCursor}
         onToggleLivePreview={toggleLivePreview}
+        onTogglePlaybackSource={togglePlaybackSource}
         onUrlChange={value => {
           urlDirty.current = true;
           setUrl(value);
@@ -1964,6 +2189,26 @@ const styles = StyleSheet.create({
     color: chrome.muted,
     fontSize: 15,
     lineHeight: 22,
+  },
+  loadingProgressTrack: {
+    width: '100%',
+    maxWidth: 480,
+    height: 6,
+    marginTop: 8,
+    overflow: 'hidden',
+    borderRadius: 3,
+    backgroundColor: '#444444',
+  },
+  loadingProgressSegment: {
+    height: '100%',
+    borderRadius: 3,
+    backgroundColor: chrome.green,
+  },
+  loadingProgressLabel: {
+    color: chrome.muted,
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: 6,
   },
   grid: {
     flex: 1,

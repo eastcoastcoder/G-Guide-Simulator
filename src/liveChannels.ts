@@ -59,12 +59,20 @@ export function tune(inputId: string, channelId: string): void {
   native?.tune(inputId, channelId);
 }
 
+export function playStream(url: string): void {
+  native?.playStream(url);
+}
+
 export function stop(): void {
   native?.stop();
 }
 
 export function enterPlayback(inputId: string, channelId: string): void {
   native?.enterPlayback(inputId, channelId);
+}
+
+export function enterStreamPlayback(url: string): void {
+  native?.enterStreamPlayback(url);
 }
 
 export function exitPlayback(): void {

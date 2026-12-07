@@ -4,7 +4,9 @@ import {
   EMPTY_SOURCES,
   SOURCES_STORAGE_KEY,
   loadSources,
+  loadPlaybackSource,
   playlistProblem,
+  savePlaybackSource,
   saveSources,
 } from '../src/sources';
 
@@ -49,6 +51,7 @@ test('round-trips English and defaults missing language to Japanese', async () =
     playlistUrl: '',
     language: 'English',
   });
+
   expect(await loadSources()).toEqual({
     epgUrl: 'https://example.test/english.xml',
     playlistUrl: '',
@@ -67,4 +70,12 @@ test('round-trips English and defaults missing language to Japanese', async () =
     playlistUrl: '',
     language: 'Japanese',
   });
+});
+
+test('defaults missing or invalid playback source to IPTV and round-trips live', async () => {
+  expect(await loadPlaybackSource()).toBe('iptv');
+  await AsyncStorage.setItem('g-guide.playback-source', 'invalid');
+  expect(await loadPlaybackSource()).toBe('iptv');
+  await savePlaybackSource('live');
+  expect(await loadPlaybackSource()).toBe('live');
 });

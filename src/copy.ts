@@ -28,11 +28,19 @@ export function copy(language: UiLanguage) {
     load: english ? 'Load' : '読込',
     emptyTitle: english ? 'Program guide' : '番組表',
     emptyBody: english
-      ? 'TVirl Live Channels listings provide the guide and playback when available. M3U / M3U8 and XMLTV addresses are optional overrides for identity matching and EPG data.'
-      : '利用できる場合は TVirl Live Channels の番組一覧で番組表と再生を提供します。M3U / M3U8 と XMLTV の URL は照合・EPG 用の任意の上書き設定です。',
+      ? 'IPTV playback uses the M3U / M3U8 playlist in the app. Add an XMLTV URL or use the playlist EPG. Live Channels can be selected as an optional playback source.'
+      : 'IPTV 再生はアプリ内で M3U / M3U8 プレイリストを使用します。XMLTV の URL を追加するか、プレイリストの EPG を使用してください。Live Channels は任意の再生ソースとして選択できます。',
     loadingBody: english
       ? 'Loading the program guide.'
       : '番組表を読み込んでいます。',
+    loadingProgress: (percent: number) =>
+      english
+        ? `Downloading the program guide: ${percent}%`
+        : `番組表を取得中：${percent}%`,
+    loadingBytes: (kilobytes: number) =>
+      english
+        ? `Downloaded ${kilobytes} KB`
+        : `${kilobytes} KB 取得済み`,
     livePermissionMissing: english
       ? 'Allow Live Channels listings to show a preview'
       : 'プレビューを見るには Live Channels の番組一覧権限を許可してください',
@@ -43,6 +51,22 @@ export function copy(language: UiLanguage) {
       english
         ? `${channelName}: not in Live Channels`
         : `${channelName}: Live Channels にありません`,
+    emptyPlaylist: english
+      ? 'Add an M3U / M3U8 playlist'
+      : 'M3U / M3U8 プレイリストを追加してください',
+    notInPlaylist: (channelName: string) =>
+      english
+        ? `${channelName}: not in playlist`
+        : `${channelName}: プレイリストにありません`,
+    streamUnavailable: english
+      ? 'Stream unavailable'
+      : 'ストリームを再生できません',
+    playbackSource: english ? 'Playback source' : '再生ソース',
+    playbackSourceIptv: 'IPTV',
+    playbackSourceLive: english ? 'Live Channels' : 'Live Channels',
+    playbackSourceHint: english
+      ? 'IPTV plays the playlist in the app. Live Channels uses TVirl.'
+      : 'IPTV はアプリ内でプレイリストを再生します。Live Channels は TVirl を使用します。',
     footerSubmenu: english ? 'Submenu' : 'サブメニュー',
     footerBack: english ? 'Back' : '戻る',
     footerPreviousDay: english ? 'Previous day' : '前日の番組表',
@@ -61,8 +85,8 @@ export function copy(language: UiLanguage) {
       : 'フォーカス中の項目に大きな手を表示',
     livePreview: english ? 'Live preview' : 'ライブプレビュー',
     livePreviewHint: english
-      ? 'Show the TVirl channel preview'
-      : 'TVirl チャンネルのプレビューを表示',
+      ? 'Show the selected playback source in the corner'
+      : '選択した再生ソースをコーナーに表示',
     settingSaveFailure: english
       ? 'The setting could not be saved.'
       : '設定を保存できませんでした。',

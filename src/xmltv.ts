@@ -11,6 +11,12 @@ export type ChannelType = 'GR' | 'BS' | 'CS' | 'SKY' | 'BS4K';
 export type GuideLanguage = UiLanguage;
 
 const CHANNEL_TYPE_ORDER: ChannelType[] = ['GR', 'BS', 'CS', 'SKY', 'BS4K'];
+const XMLTV_REQUEST_TIMEOUT_MS = 30_000;
+
+export interface XmltvDownloadProgress {
+  loadedBytes: number;
+  totalBytes: number | null;
+}
 
 export interface GuideProgram {
   id: string;
@@ -182,29 +188,121 @@ export async function fetchXmltvGuide(
   onServerTime?: (serverTimeMs: number) => void,
   translator?: EnglishTranslator,
   onTranslationFailure?: (failedCount: number) => void,
+  signal?: AbortSignal,
+  onDownloadProgress?: (progress: XmltvDownloadProgress) => void,
 ): Promise<XmltvGuide> {
   if (url.trim() === '') {
     throw new Error('XMLTV EPG URL is not set.');
   }
-  const response = await fetch(url);
-  if (response.ok === false) {
-    throw new Error(`Failed to fetch XMLTV EPG. (HTTP ${response.status})`);
+  const controller = new AbortController();
+  const reportDownloadProgress = onDownloadProgress;
+  const xhr =
+    onDownloadProgress === undefined ? null : new XMLHttpRequest();
+  if (signal?.aborted) {
+    throw new Error('XMLTV EPG request was cancelled.');
   }
-  const serverTime = response.headers?.get('Date');
-  if (serverTime !== null) {
-    const serverTimeMs = Date.parse(serverTime);
-    if (Number.isFinite(serverTimeMs)) {
-      onServerTime?.(serverTimeMs);
+  let rejectCancellation!: (reason?: unknown) => void;
+  const cancellation = new Promise<never>((_resolve, reject) => {
+    rejectCancellation = reject;
+  });
+  const abortRequest = () => controller.abort();
+  const cancelRequest = () => {
+    rejectCancellation(new Error('XMLTV EPG request was cancelled.'));
+    abortRequest();
+    xhr?.abort();
+  };
+  signal?.addEventListener('abort', cancelRequest, {once: true});
+  let rejectTimeout!: (reason?: unknown) => void;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    rejectTimeout = reject;
+  });
+  const timeout = setTimeout(() => {
+    rejectTimeout(
+      new Error(
+        `XMLTV EPG request timed out after ${XMLTV_REQUEST_TIMEOUT_MS}ms.`,
+      ),
+    );
+    abortRequest();
+    xhr?.abort();
+  }, XMLTV_REQUEST_TIMEOUT_MS);
+  const waitForRequest = <T>(request: Promise<T>) =>
+    Promise.race([request, cancellation, timedOut]);
+  try {
+    const response = await waitForRequest(
+      xhr === null
+        ? fetch(url, {signal: controller.signal}).then(result => ({
+            ok: result.ok,
+            status: result.status,
+            dateHeader: result.headers?.get('Date') ?? null,
+            text: () => result.text(),
+          }))
+        : new Promise<{
+            ok: boolean;
+            status: number;
+            dateHeader: string | null;
+            text: () => Promise<string>;
+          }>((resolve, reject) => {
+            let loadedBytes = 0;
+            let totalBytes: number | null = null;
+            xhr.open('GET', url, true);
+            xhr.responseType = 'text';
+            xhr.onprogress = event => {
+              loadedBytes = event.loaded;
+              totalBytes =
+                event.lengthComputable && event.total > 0
+                  ? event.total
+                  : null;
+              reportDownloadProgress?.({
+                loadedBytes,
+                totalBytes,
+              });
+            };
+            xhr.onerror = () => reject(new Error('Failed to fetch XMLTV EPG.'));
+            xhr.onabort = () =>
+              reject(new Error('XMLTV EPG request was cancelled.'));
+            xhr.onload = () => {
+              if (totalBytes !== null) {
+                loadedBytes = totalBytes;
+              }
+              reportDownloadProgress?.({
+                loadedBytes,
+                totalBytes,
+              });
+              resolve({
+                ok: xhr.status >= 200 && xhr.status < 300,
+                status: xhr.status,
+                dateHeader: xhr.getResponseHeader('Date'),
+                text: async () => xhr.responseText,
+              });
+            };
+            xhr.send();
+          }),
+    );
+    if (response.ok === false) {
+      throw new Error(`Failed to fetch XMLTV EPG. (HTTP ${response.status})`);
     }
+    const serverTime = response.dateHeader;
+    if (serverTime !== null) {
+      const serverTimeMs = Date.parse(serverTime);
+      if (Number.isFinite(serverTimeMs)) {
+        onServerTime?.(serverTimeMs);
+      }
+    }
+    const xml = await waitForRequest(response.text());
+    onXml?.(xml);
+    if (onDownloadProgress !== undefined) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    }
+    return parseXmltvForLanguage(
+      xml,
+      language,
+      translator,
+      onTranslationFailure,
+    );
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', cancelRequest);
   }
-  const xml = await response.text();
-  onXml?.(xml);
-  return parseXmltvForLanguage(
-    xml,
-    language,
-    translator,
-    onTranslationFailure,
-  );
 }
 
 export async function parseXmltvForLanguage(

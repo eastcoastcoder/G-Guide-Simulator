@@ -1,5 +1,6 @@
 import {
   matchLiveChannel,
+  matchPlaylistStream,
   parsePlaylistEpgUrl,
   parsePlaylistIdentities,
   type LiveChannelRef,
@@ -94,14 +95,75 @@ test('handles a null guide channel id', () => {
   expect(matchLiveChannel(malformedGuide, [], live)).toBeNull();
 });
 
-test('parser discards stream URLs', () => {
+test('parser keeps stream URLs', () => {
   const playlist = parsePlaylistIdentities(
     '#EXTM3U\n#EXTINF:-1 tvg-id="gd011",NHK総合\nhttp://example.test/stream.m3u8',
   );
   expect(playlist).toEqual([
-    { tvgId: 'gd011', tvgName: undefined, tvgChno: undefined, title: 'NHK総合' },
+    {
+      tvgId: 'gd011',
+      tvgName: undefined,
+      tvgChno: undefined,
+      title: 'NHK総合',
+      streamUrl: 'http://example.test/stream.m3u8',
+    },
   ]);
-  expect(JSON.stringify(playlist)).not.toContain('http://');
+});
+
+test('skips comment lines between EXTINF and the stream URL', () => {
+  const playlist = parsePlaylistIdentities(
+    '#EXTM3U\n#EXTINF:-1 tvg-id="gd011",NHK総合\n#EXTGRP,News\n#EXTVLCOPT:http-referrer=test\nhttps://example.test/stream.m3u8',
+  );
+  expect(playlist[0]?.streamUrl).toBe(
+    'https://example.test/stream.m3u8',
+  );
+});
+
+test('matches playlist streams by tvg-id, name, and channel number', () => {
+  expect(
+    matchPlaylistStream(
+      guide,
+      parsePlaylistIdentities(
+        '#EXTM3U\n#EXTINF:-1 tvg-id="gd011",NHK総合\nhttp://example.test/by-id.m3u8',
+      ),
+    ),
+  ).toBe('http://example.test/by-id.m3u8');
+  expect(
+    matchPlaylistStream(
+      guide,
+      parsePlaylistIdentities(
+        '#EXTM3U\n#EXTINF:-1 tvg-name="NHK General",NHK総合\nhttps://example.test/by-name.m3u8',
+      ),
+    ),
+  ).toBe('https://example.test/by-name.m3u8');
+});
+
+test('prefers tvg-id over a later name hit', () => {
+  const playlist = parsePlaylistIdentities(
+    '#EXTM3U\n#EXTINF:-1 tvg-name="NHK General",NHK総合\nhttps://example.test/name.m3u8\n#EXTINF:-1 tvg-id="gd011",Later\nhttp://example.test/id.m3u8',
+  );
+  expect(matchPlaylistStream(guide, playlist)).toBe(
+    'http://example.test/id.m3u8',
+  );
+});
+
+test('does not match a non-http stream and returns no match', () => {
+  expect(
+    matchPlaylistStream(
+      guide,
+      parsePlaylistIdentities(
+        '#EXTM3U\n#EXTINF:-1 tvg-id="gd011",NHK総合\nrtmp://example.test/stream',
+      ),
+    ),
+  ).toBeNull();
+  expect(
+    matchPlaylistStream(
+      {id: 'xmltv:none', name: 'No channel', number: '999', serviceNumber: '999'},
+      parsePlaylistIdentities(
+        '#EXTM3U\n#EXTINF:-1 tvg-id="gd011",NHK総合\nhttps://example.test/stream.m3u8',
+      ),
+    ),
+  ).toBeNull();
 });
 
 test('extracts EPG URL from M3U headers', () => {

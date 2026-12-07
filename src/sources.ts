@@ -5,7 +5,8 @@ import {
 
 /**
  * Addresses the guide keeps between launches.
- * The playlist remains stored as an optional TVirl identity and EPG override source.
+ * The playlist is the default IPTV playback and EPG source.
+ * TVirl Live Channels remains an optional playback source.
  */
 export interface GuideSources {
   epgUrl: string;
@@ -16,7 +17,9 @@ export interface GuideSources {
 export const SOURCES_STORAGE_KEY = 'g-guide.sources';
 export const FOCUS_CURSOR_STORAGE_KEY = 'g-guide.focus-cursor';
 export const LIVE_PREVIEW_STORAGE_KEY = 'g-guide.live-preview';
+export const PLAYBACK_SOURCE_STORAGE_KEY = 'g-guide.playback-source';
 export const GUIDE_STORAGE: AsyncStorage = createAsyncStorage('g-guide');
+export type PlaybackSource = 'iptv' | 'live';
 export const CACHED_GUIDE_STORAGE_KEY = 'g-guide.cached-guide';
 
 export interface CachedGuide {
@@ -98,6 +101,19 @@ export async function loadLivePreviewEnabled(): Promise<boolean> {
 
 export async function saveLivePreviewEnabled(enabled: boolean): Promise<void> {
   await GUIDE_STORAGE.setItem(LIVE_PREVIEW_STORAGE_KEY, String(enabled));
+}
+
+export async function loadPlaybackSource(): Promise<PlaybackSource> {
+  try {
+    const value = await GUIDE_STORAGE.getItem(PLAYBACK_SOURCE_STORAGE_KEY);
+    return value === 'live' ? 'live' : 'iptv';
+  } catch {
+    return 'iptv';
+  }
+}
+
+export async function savePlaybackSource(source: PlaybackSource): Promise<void> {
+  await GUIDE_STORAGE.setItem(PLAYBACK_SOURCE_STORAGE_KEY, source);
 }
 
 export async function loadCachedGuide(

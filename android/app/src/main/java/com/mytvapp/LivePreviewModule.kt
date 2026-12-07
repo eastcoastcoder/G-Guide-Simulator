@@ -8,6 +8,12 @@ import android.media.tv.TvView
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
@@ -26,6 +32,8 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   }
 
   private var tvView: TvView? = null
+  private var playerView: PlayerView? = null
+  private var exoPlayer: ExoPlayer? = null
   private var frameX = 0
   private var frameY = 0
   private var frameWidth = 0
@@ -44,6 +52,10 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   private var tunePending = false
   @Volatile
   private var playbackActive = false
+  @Volatile
+  private var lastStreamUrl: String? = null
+  @Volatile
+  private var streamActive = false
 
   init {
     reactContext.addLifecycleEventListener(this)
@@ -80,6 +92,48 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
     root.addView(view)
     tvView = view
     return view
+  }
+
+  private fun ensureStreamView(): PlayerView {
+    playerView?.let { return it }
+    val activity = getActivity() ?: throw IllegalStateException("No activity")
+    val root = activity.findViewById<ViewGroup>(android.R.id.content)
+    val view = PlayerView(activity)
+    view.useController = false
+    view.visibility = View.GONE
+    root.addView(view)
+    playerView = view
+    return view
+  }
+
+  private fun prepareStream(url: String) {
+    val activity = getActivity() ?: return
+    val view = ensureStreamView()
+    exoPlayer?.release()
+    val httpFactory = DefaultHttpDataSource.Factory()
+      .setUserAgent("G-Guide")
+    val player = ExoPlayer.Builder(activity)
+      .setMediaSourceFactory(
+        androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory),
+      )
+      .build()
+    player.addListener(object : Player.Listener {
+      override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_READY) {
+          emitStatus("playing")
+        }
+      }
+
+      override fun onPlayerError(error: PlaybackException) {
+        emitStatus("unavailable")
+      }
+    })
+    exoPlayer = player
+    view.player = player
+    player.setMediaItem(MediaItem.fromUri(url))
+    emitStatus("tuning")
+    player.prepare()
+    player.playWhenReady = true
   }
 
   private fun dispatchPendingTune() {
@@ -395,32 +449,87 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
       val params = FrameLayout.LayoutParams(pixelWidth, pixelHeight)
       params.leftMargin = pixelX
       params.topMargin = pixelY
-      view.layoutParams = params
-      view.visibility = View.VISIBLE
-      view.post { dispatchPendingTune() }
+      if (streamActive) {
+        val streamView = ensureStreamView()
+        streamView.layoutParams = params
+        streamView.visibility = View.VISIBLE
+        view.visibility = View.GONE
+      } else {
+        val streamView = ensureStreamView()
+        streamView.visibility = View.GONE
+        view.layoutParams = params
+        view.visibility = View.VISIBLE
+        view.post { dispatchPendingTune() }
+      }
     }
   }
 
   @ReactMethod
   fun tune(inputId: String, channelId: String) {
+    streamActive = false
+    lastStreamUrl = null
     lastInputId = inputId
     lastChannelId = channelId
     tunePending = true
     emitStatus("tuning")
     onMainThread {
+      exoPlayer?.pause()
+      playerView?.visibility = View.GONE
       ensureView()
+      if (!playbackActive) {
+        val view = tvView
+        view?.layoutParams = FrameLayout.LayoutParams(frameWidth, frameHeight).apply {
+          leftMargin = frameX
+          topMargin = frameY
+        }
+        view?.visibility = if (frameWidth >= 2 && frameHeight >= 2) View.VISIBLE else View.GONE
+      }
       dispatchPendingTune()
     }
   }
 
   @ReactMethod
+  fun playStream(url: String) {
+    if (!url.startsWith("http://", ignoreCase = true) &&
+      !url.startsWith("https://", ignoreCase = true)
+    ) {
+      emitStatus("unavailable")
+      return
+    }
+    streamActive = true
+    lastStreamUrl = url
+    lastInputId = null
+    lastChannelId = null
+    tunePending = false
+    playbackActive = false
+    onMainThread {
+      tvView?.reset()
+      tvView?.visibility = View.GONE
+      val view = ensureStreamView()
+      if (frameWidth >= 2 && frameHeight >= 2) {
+        val params = FrameLayout.LayoutParams(frameWidth, frameHeight)
+        params.leftMargin = frameX
+        params.topMargin = frameY
+        view.layoutParams = params
+        view.visibility = View.VISIBLE
+        view.bringToFront()
+      }
+      prepareStream(url)
+    }
+  }
+
+  @ReactMethod
   fun enterPlayback(inputId: String, channelId: String) {
+    streamActive = false
+    lastStreamUrl = null
     lastInputId = inputId
     lastChannelId = channelId
     tunePending = true
     playbackActive = true
     emitStatus("tuning")
     onMainThread {
+      exoPlayer?.pause()
+      playerView?.visibility = View.GONE
       val view = ensureView()
       val root = getActivity()?.findViewById<ViewGroup>(android.R.id.content)
       val rootWidth = root?.width ?: 0
@@ -440,9 +549,55 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   }
 
   @ReactMethod
+  fun enterStreamPlayback(url: String) {
+    if (!url.startsWith("http://", ignoreCase = true) &&
+      !url.startsWith("https://", ignoreCase = true)
+    ) {
+      emitStatus("unavailable")
+      return
+    }
+    streamActive = true
+    lastStreamUrl = url
+    playbackActive = true
+    onMainThread {
+      tvView?.reset()
+      tvView?.visibility = View.GONE
+      val view = ensureStreamView()
+      val root = getActivity()?.findViewById<ViewGroup>(android.R.id.content)
+      val rootWidth = root?.width ?: 0
+      val rootHeight = root?.height ?: 0
+      var width = rootWidth - (rootWidth % 2)
+      var height = rootHeight - (rootHeight % 2)
+      if (width < 2) width = 2
+      if (height < 2) height = 2
+      val params = FrameLayout.LayoutParams(width, height)
+      params.leftMargin = 0
+      params.topMargin = 0
+      view.layoutParams = params
+      view.visibility = View.VISIBLE
+      view.bringToFront()
+      prepareStream(url)
+    }
+  }
+
+  @ReactMethod
   fun exitPlayback() {
     playbackActive = false
     onMainThread {
+      if (streamActive) {
+        val view = playerView ?: return@onMainThread
+        if (frameWidth >= 2 && frameHeight >= 2) {
+          val params = FrameLayout.LayoutParams(frameWidth, frameHeight)
+          params.leftMargin = frameX
+          params.topMargin = frameY
+          view.layoutParams = params
+          view.visibility = View.VISIBLE
+          exoPlayer?.play()
+        } else {
+          view.visibility = View.GONE
+        }
+        return@onMainThread
+      }
       val view = tvView ?: return@onMainThread
       if (frameWidth >= 2 && frameHeight >= 2) {
         val params = FrameLayout.LayoutParams(frameWidth, frameHeight)
@@ -464,10 +619,16 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun stop() {
     playbackActive = false
+    streamActive = false
+    lastStreamUrl = null
     lastInputId = null
     lastChannelId = null
     tunePending = false
     onMainThread {
+      exoPlayer?.release()
+      exoPlayer = null
+      playerView?.player = null
+      playerView?.visibility = View.GONE
       tvView?.reset()
       tvView?.visibility = View.GONE
     }
@@ -476,6 +637,8 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   override fun onHostPause() {
     paused = true
     onMainThread {
+      exoPlayer?.pause()
+      playerView?.visibility = View.GONE
       tvView?.reset()
       tvView?.visibility = View.GONE
     }
@@ -483,6 +646,31 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
 
   override fun onHostResume() {
     paused = false
+    val streamUrl = lastStreamUrl
+    if (streamActive && streamUrl != null) {
+      onMainThread {
+        val view = ensureStreamView()
+        if (playbackActive) {
+          val root = getActivity()?.findViewById<ViewGroup>(android.R.id.content)
+          var width = (root?.width ?: 0) - ((root?.width ?: 0) % 2)
+          var height = (root?.height ?: 0) - ((root?.height ?: 0) % 2)
+          if (width < 2) width = 2
+          if (height < 2) height = 2
+          val params = FrameLayout.LayoutParams(width, height)
+          params.leftMargin = 0
+          params.topMargin = 0
+          view.layoutParams = params
+        } else if (frameWidth >= 2 && frameHeight >= 2) {
+          val params = FrameLayout.LayoutParams(frameWidth, frameHeight)
+          params.leftMargin = frameX
+          params.topMargin = frameY
+          view.layoutParams = params
+        }
+        view.visibility = View.VISIBLE
+        exoPlayer?.play()
+      }
+      return
+    }
     val inputId = lastInputId
     val channelId = lastChannelId
     if (inputId != null && channelId != null) {
@@ -511,6 +699,9 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
 
   override fun onHostDestroy() {
     onMainThread {
+      exoPlayer?.release()
+      exoPlayer = null
+      playerView?.player = null
       tvView?.reset()
     }
   }

@@ -5,7 +5,8 @@
 G-Guide is a React Native application for Android television (TV).
 Its 1080p-style, D-Guide-like electronic program grid fetches KonomiTV-compatible XMLTV (the XML-based television listing format).
 It organizes channels and programmes in Japan Standard Time (JST).
-It can overlay the selected TVirl channel through Android's `TvView`.
+The default playback source is the IPTV playlist through the in-app Media3 player.
+TVirl `TvView` remains available as the Live Channels playback setting.
 
 The app is React Native 0.83 with the Android TV package variant (`react-native-tvos`). The JavaScript entry point is `index.js`; `App.tsx` installs `SafeAreaProvider` and renders `src/GuideScreen.tsx`.
 
