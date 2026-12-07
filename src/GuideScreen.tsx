@@ -1291,34 +1291,37 @@ export default function GuideScreen() {
   }
 
   const dayIndex = dayStart === null ? -1 : days.indexOf(dayStart);
-  actions.current.previousDay = () => selectDay(days[dayIndex - 1]);
-  actions.current.nextDay = () => selectDay(days[dayIndex + 1]);
-  actions.current.jumpToNow = () => {
-    if (guide === null) {
-      return;
-    }
-    epgFocusEngagedRef.current = false;
-    const today = broadcastDayStart(currentGuideTime());
-    const available = listBroadcastDays(guide.earliestMs, guide.latestMs);
-    if (available.includes(today)) {
-      setDayStart(today);
-    }
-    setFocused(null);
-    setScrollToken(token => token + 1);
-  };
-  actions.current.cycleChannelType = () => {
-    if (guide === null || guide.channelTypes.length === 0) {
-      return;
-    }
-    epgFocusEngagedRef.current = false;
-    setChannelType(current => {
-      const index = guide.channelTypes.indexOf(
-        current ?? guide.channelTypes[0],
-      );
-      const nextIndex = index < 0 ? 0 : (index + 1) % guide.channelTypes.length;
-      return guide.channelTypes[nextIndex];
-    });
-    setFocused(null);
+  actions.current = {
+    previousDay: () => selectDay(days[dayIndex - 1]),
+    nextDay: () => selectDay(days[dayIndex + 1]),
+    jumpToNow: () => {
+      if (guide === null) {
+        return;
+      }
+      epgFocusEngagedRef.current = false;
+      const today = broadcastDayStart(currentGuideTime());
+      const available = listBroadcastDays(guide.earliestMs, guide.latestMs);
+      if (available.includes(today)) {
+        setDayStart(today);
+      }
+      setFocused(null);
+      setScrollToken(token => token + 1);
+    },
+    cycleChannelType: () => {
+      if (guide === null || guide.channelTypes.length === 0) {
+        return;
+      }
+      epgFocusEngagedRef.current = false;
+      setChannelType(current => {
+        const index = guide.channelTypes.indexOf(
+          current ?? guide.channelTypes[0],
+        );
+        const nextIndex =
+          index < 0 ? 0 : (index + 1) % guide.channelTypes.length;
+        return guide.channelTypes[nextIndex];
+      });
+      setFocused(null);
+    },
   };
 
   const title = copy(language).guideTitles[channelType ?? 'GR'];

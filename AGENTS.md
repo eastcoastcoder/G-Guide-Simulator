@@ -95,6 +95,17 @@ npm test -- __tests__/xmltv.test.ts --runInBand
 - Type-check: `npx tsc --noEmit`
 - Build and install the Android TV app: `npm run android`
 
+## Android TV runtime verification
+
+- After Android or playback changes, rebuild and install on the connected TV,
+  exercise the changed flow, and inspect local errors with
+  `adb logcat -d -v time -s ReactNativeJS AndroidRuntime`.
+- Do not upload device logs automatically; they may contain private URLs or
+  tokens. Redact URLs, query strings, and credentials before sharing excerpts
+  outside the local workspace.
+- Do not report the task complete while a JavaScript runtime error or fatal
+  Android exception remains.
+
 ## Agent Configuration Maintenance
 
 Whenever `AGENTS.md` or files inside `.specs/` are created or modified:
