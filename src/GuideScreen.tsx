@@ -838,7 +838,13 @@ export default function GuideScreen() {
         liveChannels.setFrame(x, y, width, height);
       }
     });
-  }, [windowDimensions.width, windowDimensions.height, livePreviewEnabled]);
+  }, [
+    windowDimensions.width,
+    windowDimensions.height,
+    livePreviewEnabled,
+    guide,
+    channelType,
+  ]);
 
   useEffect(() => {
     const subscription = liveChannels.subscribeStatus((status, fault) => {
