@@ -29,6 +29,10 @@ jest.mock('../src/liveChannels', () => ({
   stop: jest.fn(),
   enterPlayback: jest.fn(),
   enterStreamPlayback: jest.fn(),
+  showPlaybackBanner: jest.fn(),
+  hidePlaybackBanner: jest.fn(),
+  showStreamNotice: jest.fn(),
+  hideStreamNotice: jest.fn(),
   exitPlayback: jest.fn(),
   subscribeStatus: jest.fn(() => null),
 }));
@@ -615,6 +619,8 @@ test('selecting the same current programme twice opens its channel', async () =>
   jest.mocked(liveChannels.tune).mockClear();
   jest.mocked(liveChannels.enterPlayback).mockClear();
   jest.mocked(liveChannels.exitPlayback).mockClear();
+  jest.mocked(liveChannels.showPlaybackBanner).mockClear();
+  jest.mocked(liveChannels.hidePlaybackBanner).mockClear();
 
   let renderer: ReactTestRenderer.ReactTestRenderer;
   try {
@@ -631,6 +637,8 @@ test('selecting the same current programme twice opens its channel', async () =>
         .findByProps({ accessibilityLabel: 'Load guide' })
         .props.onPress();
     });
+    await flush();
+    await flush();
     await ReactTestRenderer.act(() => {
       renderer!.root.findByProps({ testID: 'guide-grid' }).props.onLayout({
         nativeEvent: { layout: { x: 0, y: 0, width: 1600, height: 800 } },

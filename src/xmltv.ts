@@ -34,6 +34,7 @@ export interface GuideChannel {
   type: ChannelType;
   number: string;
   programs: GuideProgram[];
+  iconUrl?: string;
   liveInputId?: string;
   liveChannelId?: string;
 }
@@ -54,6 +55,7 @@ const parser = new XMLParser({
   parseAttributeValue: false,
   isArray: name =>
     name === 'channel' ||
+  name === 'icon' ||
     name === 'programme' ||
     name === 'display-name' ||
     name === 'title' ||
@@ -80,7 +82,7 @@ export function parseXmltv(
   }
 
   const root = tv as Record<string, unknown>;
-  const channelsById = new Map<string, {name: string; programs: GuideProgram[]}>();
+  const channelsById = new Map<string, {name: string; iconUrl?: string; programs: GuideProgram[]}>();
   const channelOrder: string[] = [];
 
   for (const element of asArray(root.channel)) {
@@ -92,8 +94,18 @@ export function parseXmltv(
       continue;
     }
     const name = childText(element, 'display-name', language, translations);
+    let iconUrl: string | undefined;
+    for (const icon of asArray(element.icon)) {
+      if (!isRecord(icon)) continue;
+      const candidate = stringAttr(icon, '@_src').trim();
+      if (/^https?:\/\//i.test(candidate)) {
+        iconUrl = candidate;
+        break;
+      }
+    }
     channelsById.set(channelId, {
       name: name !== '' ? name : channelId,
+      iconUrl,
       programs: [],
     });
     channelOrder.push(channelId);
@@ -166,6 +178,7 @@ export function parseXmltv(
       type,
       number: String(number),
       programs: channel.programs,
+      ...(channel.iconUrl !== undefined ? {iconUrl: channel.iconUrl} : {}),
     });
   }
 

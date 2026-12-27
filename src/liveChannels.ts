@@ -8,6 +8,11 @@ import type { LiveChannelRef } from './liveMatch';
 
 export type LivePreviewStatus = 'tuning' | 'playing' | 'unavailable' | 'permission';
 
+export interface PlaybackFaultDetail {
+  httpStatus: number | null;
+  errorCode: string | null;
+}
+
 export interface LiveChannelListResult {
   channels: LiveChannelRef[];
   status: LivePreviewStatus;
@@ -26,6 +31,24 @@ export interface LiveProgramListResult {
   channels: LiveChannelRef[];
   programs: LiveProgrammeRef[];
   status: LivePreviewStatus;
+}
+
+export interface PlaybackBannerPayload {
+  serviceLabel: string;
+  serviceNumber: string;
+  remoteNumber: string;
+  showRemote: boolean;
+  title: string;
+  elapsed: string;
+  remaining: string;
+  clock: string;
+  pictureLabel: string;
+  pictureValue: string;
+  audioLabel: string;
+  audioValue: string;
+  logoUrl?: string;
+  monogram: string;
+  monogramColor: string;
 }
 
 const native = Platform.OS === 'android'
@@ -79,6 +102,30 @@ export function exitPlayback(): void {
   native?.exitPlayback();
 }
 
+export function showPlaybackBanner(payload: PlaybackBannerPayload): void {
+  if (typeof native?.showPlaybackBanner === 'function') {
+    native.showPlaybackBanner(payload);
+  }
+}
+
+export function hidePlaybackBanner(): void {
+  if (typeof native?.hidePlaybackBanner === 'function') {
+    native.hidePlaybackBanner();
+  }
+}
+
+export function showStreamNotice(message: string): void {
+  if (typeof native?.showStreamNotice === 'function') {
+    native.showStreamNotice(message);
+  }
+}
+
+export function hideStreamNotice(): void {
+  if (typeof native?.hideStreamNotice === 'function') {
+    native.hideStreamNotice();
+  }
+}
+
 export async function listPrograms(): Promise<LiveProgramListResult> {
   if (native === null) {
     return {channels: [], programs: [], status: 'unavailable'};
@@ -91,8 +138,28 @@ export async function listPrograms(): Promise<LiveProgramListResult> {
   };
 }
 
+function finiteHttpStatus(value: unknown): number | null {
+  return typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 100 &&
+    value <= 599
+    ? value
+    : null;
+}
+
+function safeErrorCode(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return /^ERROR_CODE_[A-Z0-9_]+$/.test(trimmed) ? trimmed : null;
+}
+
 export function subscribeStatus(
-  listener: (status: LivePreviewStatus) => void,
+  listener: (
+    status: LivePreviewStatus,
+    fault?: PlaybackFaultDetail,
+  ) => void,
 ): EmitterSubscription | null {
   if (emitter === null) {
     return null;
@@ -104,7 +171,10 @@ export function subscribeStatus(
       event?.status === 'unavailable' ||
       event?.status === 'permission'
     ) {
-      listener(event.status);
+      listener(event.status, {
+        httpStatus: finiteHttpStatus(event?.httpStatus),
+        errorCode: safeErrorCode(event?.errorCode),
+      });
     }
   });
 }

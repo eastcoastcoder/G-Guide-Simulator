@@ -1,17 +1,30 @@
 package com.mytvapp
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
 import android.content.Context
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.content.pm.PackageManager
 import android.media.tv.TvContract
 import android.media.tv.TvView
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.facebook.react.bridge.Arguments
@@ -20,7 +33,10 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import java.net.HttpURLConnection
+import java.net.URL
 
 class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   ReactContextBaseJavaModule(reactContext), LifecycleEventListener {
@@ -56,6 +72,12 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   private var lastStreamUrl: String? = null
   @Volatile
   private var streamActive = false
+  private var fullScreenStack: FrameLayout? = null
+  private var playbackBanner: FrameLayout? = null
+  private var streamNotice: TextView? = null
+  private var streamNoticeText: String? = null
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var playbackBannerTimer: Runnable? = null
 
   init {
     reactContext.addLifecycleEventListener(this)
@@ -120,12 +142,23 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
     player.addListener(object : Player.Listener {
       override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_READY) {
+          streamNoticeText = null
+          hideStreamNoticeNow()
           emitStatus("playing")
         }
       }
 
       override fun onPlayerError(error: PlaybackException) {
-        emitStatus("unavailable")
+        val httpStatus = httpStatusOf(error)
+        val errorCode = PlaybackException.getErrorCodeName(error.errorCode)
+        val detail = listOfNotNull(httpStatus?.let { "HTTP $it" }, errorCode)
+          .joinToString(" · ")
+        mainHandler.post {
+          emitStatus("unavailable", httpStatus, errorCode)
+          if (detail.isNotEmpty()) {
+            showStreamNoticeNow(detail)
+          }
+        }
       }
     })
     exoPlayer = player
@@ -153,12 +186,385 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
     emitStatus("playing")
   }
 
-  private fun emitStatus(status: String) {
+  private fun httpStatusOf(error: Throwable): Int? {
+    var current: Throwable? = error
+    while (current != null) {
+      if (current is HttpDataSource.InvalidResponseCodeException) {
+        return current.responseCode
+      }
+      current = current.cause
+    }
+    return null
+  }
+
+  private fun emitStatus(
+    status: String,
+    httpStatus: Int? = null,
+    errorCode: String? = null,
+  ) {
     reactContext
       .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
       .emit("LivePreviewStatus", Arguments.createMap().apply {
         putString("status", status)
+        if (httpStatus != null) {
+          putInt("httpStatus", httpStatus)
+        }
+        if (errorCode != null) {
+          putString("errorCode", errorCode)
+        }
       })
+  }
+
+  private fun safeNotice(message: String): String =
+    message.replace(Regex("https?://\\S+"), "").trim().take(400)
+
+  private fun ensureStreamNotice(): TextView {
+    streamNotice?.let { return it }
+    val notice = TextView(reactContext).apply {
+      setTextColor(Color.WHITE)
+      setBackgroundColor(Color.argb(230, 40, 0, 0))
+      setPadding(dp(12), dp(8), dp(12), dp(8))
+      gravity = Gravity.CENTER
+      maxLines = 6
+      ellipsize = TextUtils.TruncateAt.END
+      val typeface = bannerTypeface()
+      if (typeface != null) {
+        setTypeface(typeface)
+      }
+    }
+    streamNotice = notice
+    return notice
+  }
+
+  private fun hideStreamNoticeNow() {
+    streamNotice?.visibility = View.GONE
+  }
+
+  private fun showStreamNoticeNow(message: String) {
+    val text = safeNotice(message)
+    streamNoticeText = text
+    if (text.isEmpty()) {
+      hideStreamNoticeNow()
+      return
+    }
+    val player = playerView ?: return
+    val notice = ensureStreamNotice()
+    if (notice.parent != player) {
+      (notice.parent as? ViewGroup)?.removeView(notice)
+      player.addView(notice, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.WRAP_CONTENT,
+      ).apply {
+        gravity = Gravity.CENTER
+      })
+    }
+    notice.text = text
+    notice.textSize = if (playbackActive) 22f else 13f
+    notice.visibility = View.VISIBLE
+    notice.bringToFront()
+  }
+
+  @ReactMethod
+  fun showStreamNotice(message: String) {
+    onMainThread { showStreamNoticeNow(message) }
+  }
+
+  @ReactMethod
+  fun hideStreamNotice() {
+    onMainThread {
+      streamNoticeText = null
+      hideStreamNoticeNow()
+    }
+  }
+
+  private fun dp(value: Int): Int =
+    Math.round(value * reactContext.resources.displayMetrics.density)
+
+  private fun bannerTypeface(): Typeface? =
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Typeface.Builder(reactContext.assets, "fonts/MS-Gothic.ttc")
+          .setTtcIndex(0)
+          .build()
+      } else {
+        Typeface.createFromAsset(reactContext.assets, "fonts/MS-Gothic.ttc")
+      }
+    } catch (_: Throwable) {
+      null
+    }
+
+  private fun ensureFullScreenStack(videoView: View): FrameLayout {
+    val root = getActivity()?.findViewById<ViewGroup>(android.R.id.content)
+      ?: throw IllegalStateException("No activity")
+    val stack = fullScreenStack ?: FrameLayout(reactContext).also {
+      fullScreenStack = it
+      root.addView(it, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+      ))
+    }
+    if (stack.parent != root) {
+      (stack.parent as? ViewGroup)?.removeView(stack)
+      root.addView(stack, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+      ))
+    }
+    (videoView.parent as? ViewGroup)?.removeView(videoView)
+    stack.addView(videoView, FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.MATCH_PARENT,
+    ))
+    val banner = playbackBanner ?: FrameLayout(reactContext).also {
+      playbackBanner = it
+      it.visibility = View.GONE
+      it.isClickable = false
+      it.isFocusable = false
+    }
+    (banner.parent as? ViewGroup)?.removeView(banner)
+    stack.addView(banner, FrameLayout.LayoutParams(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.MATCH_PARENT,
+    ))
+    stack.bringToFront()
+    tvView?.setZOrderMediaOverlay(false)
+    tvView?.setZOrderOnTop(false)
+    return stack
+  }
+
+  private fun removeFullScreenStack() {
+    playbackBannerTimer?.let(mainHandler::removeCallbacks)
+    playbackBannerTimer = null
+    playbackBanner?.visibility = View.GONE
+    val stack = fullScreenStack ?: return
+    (stack.parent as? ViewGroup)?.removeView(stack)
+    fullScreenStack = null
+  }
+
+  private fun hidePlaybackBannerNow() {
+    playbackBannerTimer?.let(mainHandler::removeCallbacks)
+    playbackBannerTimer = null
+    playbackBanner?.visibility = View.GONE
+  }
+
+  private fun textView(
+    text: String,
+    sizeDp: Float,
+    color: Int,
+    typeface: Typeface?,
+  ): TextView = TextView(reactContext).apply {
+    setText(text)
+    textSize = sizeDp
+    setTextColor(color)
+    if (typeface != null) setTypeface(typeface)
+  }
+
+  private fun loadBannerLogo(
+    container: FrameLayout,
+    image: ImageView,
+    monogram: TextView,
+    logoUrl: String?,
+  ) {
+    monogram.visibility = View.VISIBLE
+    image.visibility = View.GONE
+    if (logoUrl.isNullOrBlank()) return
+    Thread {
+      var bitmap: Bitmap? = null
+      try {
+        val connection = (URL(logoUrl).openConnection() as HttpURLConnection).apply {
+          connectTimeout = 3000
+          readTimeout = 3000
+          inputStream
+        }
+        connection.inputStream.use { bitmap = BitmapFactory.decodeStream(it) }
+        connection.disconnect()
+      } catch (_: Throwable) {
+        bitmap = null
+      }
+      mainHandler.post {
+        if (container.parent == null) return@post
+        if (bitmap != null) {
+          image.setImageBitmap(bitmap)
+          image.visibility = View.VISIBLE
+          monogram.visibility = View.GONE
+        } else {
+          image.visibility = View.GONE
+          monogram.visibility = View.VISIBLE
+        }
+      }
+    }.start()
+  }
+
+  @ReactMethod
+  fun showPlaybackBanner(payload: ReadableMap) {
+    onMainThread {
+      val banner = playbackBanner ?: return@onMainThread
+      banner.removeAllViews()
+      val typeface = bannerTypeface()
+      val white = Color.WHITE
+      val blue = Color.argb(191, 26, 63, 143)
+      val green = Color.parseColor("#3DDC6A")
+      val remoteBlue = Color.parseColor("#2F6BFF")
+
+      val upper = LinearLayout(reactContext).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+      }
+
+      val bar = LinearLayout(reactContext).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setBackgroundColor(blue)
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        layoutParams = FrameLayout.LayoutParams(
+          FrameLayout.LayoutParams.WRAP_CONTENT,
+          dp(64),
+        )
+      }
+
+      val times = LinearLayout(reactContext).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(64), dp(52))
+      }
+      times.addView(textView(payload.getString("elapsed") ?: "", 18f, white, typeface).apply {
+        gravity = Gravity.CENTER
+      })
+      times.addView(textView(payload.getString("remaining") ?: "", 18f, white, typeface).apply {
+        gravity = Gravity.CENTER
+      })
+      bar.addView(times)
+
+      val title = textView(payload.getString("title") ?: "", 24f, white, typeface).apply {
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        layoutParams = LinearLayout.LayoutParams(dp(450), dp(52))
+        gravity = Gravity.CENTER_VERTICAL
+      }
+      bar.addView(title)
+
+      val service = LinearLayout(reactContext).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(82), dp(52))
+      }
+      service.addView(textView(payload.getString("serviceLabel") ?: "", 17f, green, typeface).apply {
+        gravity = Gravity.CENTER
+      })
+      service.addView(textView(payload.getString("serviceNumber") ?: "", 22f, white, typeface).apply {
+        gravity = Gravity.CENTER
+      })
+      bar.addView(service)
+
+      if (payload.getBoolean("showRemote")) {
+        val remote = textView(payload.getString("remoteNumber") ?: "", 20f, white, typeface).apply {
+          gravity = Gravity.CENTER
+          setBackgroundColor(remoteBlue)
+          layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply {
+            marginStart = dp(6)
+          }
+        }
+        bar.addView(remote)
+      }
+      upper.addView(bar)
+
+      val logoContainer = FrameLayout(reactContext).apply {
+        layoutParams = LinearLayout.LayoutParams(dp(72), dp(40)).apply {
+          marginStart = dp(8)
+        }
+      }
+      val logoImage = ImageView(reactContext).apply {
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        layoutParams = FrameLayout.LayoutParams(
+          FrameLayout.LayoutParams.MATCH_PARENT,
+          FrameLayout.LayoutParams.MATCH_PARENT,
+        )
+      }
+      val monogramColor = try {
+        Color.parseColor(payload.getString("monogramColor") ?: "#546e7a")
+      } catch (_: Throwable) {
+        Color.parseColor("#546e7a")
+      }
+      val monogram = textView(payload.getString("monogram") ?: "", 22f, white, typeface).apply {
+        gravity = Gravity.CENTER
+        setBackgroundColor(monogramColor)
+        layoutParams = FrameLayout.LayoutParams(
+          FrameLayout.LayoutParams.MATCH_PARENT,
+          FrameLayout.LayoutParams.MATCH_PARENT,
+        )
+      }
+      logoContainer.addView(logoImage)
+      logoContainer.addView(monogram)
+      loadBannerLogo(
+        logoContainer,
+        logoImage,
+        monogram,
+        payload.getString("logoUrl"),
+      )
+      upper.addView(logoContainer)
+
+      val clock = textView(payload.getString("clock") ?: "", 20f, white, typeface).apply {
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(72), dp(40)).apply {
+          marginStart = dp(12)
+        }
+      }
+      upper.addView(clock)
+
+      banner.addView(upper, FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        dp(72),
+      ).apply {
+        gravity = Gravity.TOP or Gravity.END
+        topMargin = dp(24)
+        marginEnd = dp(28)
+      })
+
+      val lower = LinearLayout(reactContext).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(blue)
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        layoutParams = FrameLayout.LayoutParams(dp(300), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
+          gravity = Gravity.BOTTOM or Gravity.END
+          bottomMargin = dp(36)
+          marginEnd = dp(28)
+        }
+      }
+      for (row in listOf(
+        Pair(payload.getString("pictureLabel") ?: "", payload.getString("pictureValue") ?: ""),
+        Pair(payload.getString("audioLabel") ?: "", payload.getString("audioValue") ?: ""),
+      )) {
+        val rowView = LinearLayout(reactContext).apply {
+          orientation = LinearLayout.HORIZONTAL
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(28),
+          )
+        }
+        rowView.addView(textView(row.first, 17f, white, typeface).apply {
+          layoutParams = LinearLayout.LayoutParams(0, dp(28), 1f)
+          gravity = Gravity.CENTER_VERTICAL
+        })
+        rowView.addView(textView(row.second, 17f, white, typeface).apply {
+          layoutParams = LinearLayout.LayoutParams(dp(130), dp(28))
+          gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        })
+        lower.addView(rowView)
+      }
+      banner.addView(lower)
+
+      banner.visibility = View.VISIBLE
+      banner.bringToFront()
+      playbackBannerTimer?.let(mainHandler::removeCallbacks)
+      val timer = Runnable { hidePlaybackBannerNow() }
+      playbackBannerTimer = timer
+      mainHandler.postDelayed(timer, 5_000)
+    }
+  }
+
+  @ReactMethod
+  fun hidePlaybackBanner() {
+    onMainThread { hidePlaybackBannerNow() }
   }
 
   @ReactMethod
@@ -454,6 +860,7 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
         streamView.layoutParams = params
         streamView.visibility = View.VISIBLE
         view.visibility = View.GONE
+        streamNoticeText?.let { showStreamNoticeNow(it) }
       } else {
         val streamView = ensureStreamView()
         streamView.visibility = View.GONE
@@ -515,6 +922,7 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
         view.bringToFront()
       }
       prepareStream(url)
+      streamNoticeText?.let { showStreamNoticeNow(it) }
     }
   }
 
@@ -531,17 +939,7 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
       exoPlayer?.pause()
       playerView?.visibility = View.GONE
       val view = ensureView()
-      val root = getActivity()?.findViewById<ViewGroup>(android.R.id.content)
-      val rootWidth = root?.width ?: 0
-      val rootHeight = root?.height ?: 0
-      var width = rootWidth - (rootWidth % 2)
-      var height = rootHeight - (rootHeight % 2)
-      if (width < 2) width = 2
-      if (height < 2) height = 2
-      val params = FrameLayout.LayoutParams(width, height)
-      params.leftMargin = 0
-      params.topMargin = 0
-      view.layoutParams = params
+      ensureFullScreenStack(view)
       view.visibility = View.VISIBLE
       view.bringToFront()
       view.post { dispatchPendingTune() }
@@ -563,27 +961,22 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
       tvView?.reset()
       tvView?.visibility = View.GONE
       val view = ensureStreamView()
-      val root = getActivity()?.findViewById<ViewGroup>(android.R.id.content)
-      val rootWidth = root?.width ?: 0
-      val rootHeight = root?.height ?: 0
-      var width = rootWidth - (rootWidth % 2)
-      var height = rootHeight - (rootHeight % 2)
-      if (width < 2) width = 2
-      if (height < 2) height = 2
-      val params = FrameLayout.LayoutParams(width, height)
-      params.leftMargin = 0
-      params.topMargin = 0
-      view.layoutParams = params
+      ensureFullScreenStack(view)
+      view.useController = false
       view.visibility = View.VISIBLE
       view.bringToFront()
       prepareStream(url)
+      streamNoticeText?.let { showStreamNoticeNow(it) }
     }
   }
 
   @ReactMethod
   fun exitPlayback() {
     playbackActive = false
+    hidePlaybackBannerNow()
     onMainThread {
+      removeFullScreenStack()
+      tvView?.setZOrderMediaOverlay(true)
       if (streamActive) {
         val view = playerView ?: return@onMainThread
         if (frameWidth >= 2 && frameHeight >= 2) {
@@ -593,6 +986,7 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
           view.layoutParams = params
           view.visibility = View.VISIBLE
           exoPlayer?.play()
+          streamNoticeText?.let { showStreamNoticeNow(it) }
         } else {
           view.visibility = View.GONE
         }
@@ -620,11 +1014,16 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   fun stop() {
     playbackActive = false
     streamActive = false
+    streamNoticeText = null
     lastStreamUrl = null
     lastInputId = null
     lastChannelId = null
     tunePending = false
     onMainThread {
+      hideStreamNoticeNow()
+      hidePlaybackBannerNow()
+      removeFullScreenStack()
+      tvView?.setZOrderMediaOverlay(true)
       exoPlayer?.release()
       exoPlayer = null
       playerView?.player = null

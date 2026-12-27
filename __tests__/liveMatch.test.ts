@@ -104,10 +104,18 @@ test('parser keeps stream URLs', () => {
       tvgId: 'gd011',
       tvgName: undefined,
       tvgChno: undefined,
+      tvgLogo: undefined,
       title: 'NHK総合',
       streamUrl: 'http://example.test/stream.m3u8',
     },
   ]);
+});
+
+test('reads an optional tvg-logo', () => {
+  const playlist = parsePlaylistIdentities(
+    '#EXTM3U\n#EXTINF:-1 tvg-id="gd011" tvg-logo="https://example.com/logo.png",NHK総合\nhttps://example.test/stream.m3u8',
+  );
+  expect(playlist[0]?.tvgLogo).toBe('https://example.com/logo.png');
 });
 
 test('skips comment lines between EXTINF and the stream URL', () => {

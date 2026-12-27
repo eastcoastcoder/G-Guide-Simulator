@@ -17,6 +17,7 @@ const FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
   <channel id="gd011">
     <display-name lang="en">NHK G</display-name>
     <display-name lang="ja">ＮＨＫ総合</display-name>
+    <icon src="https://example.com/logo.png"/>
   </channel>
   <channel id="bs01">
     <display-name lang="ja">BS4K</display-name>
@@ -72,6 +73,7 @@ describe('parseXmltv', () => {
       ['xmltv:skynews', 'SKY', '1', 'skynews'],
     ]);
     expect(guide.channelTypes).toEqual(['GR', 'BS', 'CS', 'SKY', 'BS4K']);
+    expect(guide.channels[0].iconUrl).toBe('https://example.com/logo.png');
   });
 
   test('keeps overlapping programmes and drops invalid times', () => {
