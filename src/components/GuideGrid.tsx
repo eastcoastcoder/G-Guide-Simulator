@@ -50,6 +50,7 @@ interface GuideGridProps {
   language: UiLanguage;
   now: number;
   highlightedId: string | null;
+  selectedProgramId: string | null;
   preferredToken: string | null;
   bodyRef: React.RefObject<ScrollView | null>;
   timeLeftRef: React.RefObject<ScrollView | null>;
@@ -64,7 +65,6 @@ interface GuideGridProps {
     height: number,
   ) => void;
   onProgramPress: (program: GuideProgram, channel: GuideChannel) => void;
-  onAirId: string | null;
 }
 
 export default function GuideGrid({
@@ -79,6 +79,7 @@ export default function GuideGrid({
   language,
   now,
   highlightedId,
+  selectedProgramId,
   preferredToken,
   bodyRef,
   timeLeftRef,
@@ -88,7 +89,6 @@ export default function GuideGrid({
   onScrollY,
   onProgramFocus,
   onProgramPress,
-  onAirId,
 }: GuideGridProps) {
   const contentWidth = Math.max(trackWidth, columnCount * columnWidth);
   const programRefs = React.useRef(
@@ -263,7 +263,7 @@ export default function GuideGrid({
                         columnIndex={columnIndex}
                         now={now}
                         highlighted={item.program.id === highlightedId}
-                        onAir={item.program.id === onAirId}
+                        selected={item.program.id === selectedProgramId}
                         preferred={item.program.id === preferredToken}
                         cellRef={programRefs.current.get(item.program.id)}
                         nextFocusLeft={nextFocusLeft}
@@ -335,7 +335,7 @@ const ProgramCell = React.memo(function ProgramCell({
   columnIndex,
   now,
   highlighted,
-  onAir,
+  selected,
   preferred,
   cellRef,
   nextFocusLeft,
@@ -348,7 +348,7 @@ const ProgramCell = React.memo(function ProgramCell({
   columnIndex: number;
   now: number;
   highlighted: boolean;
-  onAir: boolean;
+  selected: boolean;
   preferred: boolean;
   cellRef: React.RefObject<View | null> | undefined;
   nextFocusLeft: number | undefined;
@@ -405,7 +405,9 @@ const ProgramCell = React.memo(function ProgramCell({
         },
       ]}
     >
-      {onAir && !highlighted ? <View style={styles.onAirBar} /> : null}
+      {selected ? (
+        <View testID="selected-program-indicator" style={styles.onAirBar} />
+      ) : null}
       <GuideText
         style={[styles.cellMinute, past && !highlighted && styles.cellPast]}
       >

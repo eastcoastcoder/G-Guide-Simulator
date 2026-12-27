@@ -31,6 +31,8 @@ jest.mock('../src/liveChannels', () => ({
   enterStreamPlayback: jest.fn(),
   showPlaybackBanner: jest.fn(),
   hidePlaybackBanner: jest.fn(),
+  showAiringInfo: jest.fn(),
+  hideAiringInfo: jest.fn(),
   showStreamNotice: jest.fn(),
   hideStreamNotice: jest.fn(),
   exitPlayback: jest.fn(),
@@ -621,6 +623,8 @@ test('selecting the same current programme twice opens its channel', async () =>
   jest.mocked(liveChannels.exitPlayback).mockClear();
   jest.mocked(liveChannels.showPlaybackBanner).mockClear();
   jest.mocked(liveChannels.hidePlaybackBanner).mockClear();
+  jest.mocked(liveChannels.showAiringInfo).mockClear();
+  jest.mocked(liveChannels.hideAiringInfo).mockClear();
 
   let renderer: ReactTestRenderer.ReactTestRenderer;
   try {
@@ -703,29 +707,61 @@ test('selecting the same current programme twice opens its channel', async () =>
     expect(previewText).toContain('未登録チャンネル');
     expect(previewText).not.toMatch(/^:\s*(not in Live Channels|Live Channels にありません)/);
 
-    await ReactTestRenderer.act(async () => {
-      renderer!.root
-        .find(node =>
-          typeof node.props.accessibilityLabel === 'string' &&
-          node.props.accessibilityLabel.startsWith('別の現在番組, '),
-        )
-        .props.onPress();
-    });
+    const pressCurrentProgramme = async () => {
+      await ReactTestRenderer.act(async () => {
+        renderer!.root
+          .find(node =>
+            typeof node.props.accessibilityLabel === 'string' &&
+            node.props.accessibilityLabel.startsWith('別の現在番組, '),
+          )
+          .props.onPress();
+      });
+    };
+    const waitForNextSelect = async () => {
+      await ReactTestRenderer.act(async () => {
+        await new Promise<void>(resolve => setTimeout(resolve, 150));
+      });
+    };
 
-    await ReactTestRenderer.act(async () => {
-      renderer!.root
-        .find(node =>
-          typeof node.props.accessibilityLabel === 'string' &&
-          node.props.accessibilityLabel.startsWith('別の現在番組, '),
-        )
-        .props.onPress();
-    });
+    await pressCurrentProgramme();
+    await pressCurrentProgramme();
 
     expect(liveChannels.enterPlayback).toHaveBeenCalledWith(
       'by.stari4ek.tvirl/test',
       'other-live-channel',
     );
+    expect(liveChannels.enterPlayback).toHaveBeenCalledTimes(1);
+    expect(liveChannels.enterStreamPlayback).not.toHaveBeenCalled();
+    expect(liveChannels.showPlaybackBanner).toHaveBeenCalledTimes(1);
+    expect(liveChannels.showAiringInfo).not.toHaveBeenCalled();
     expect(renderer!.root.findAllByProps({ visible: false }).length).toBeGreaterThan(0);
+
+    await waitForNextSelect();
+    await pressCurrentProgramme();
+
+    expect(liveChannels.enterPlayback).toHaveBeenCalledTimes(1);
+    expect(liveChannels.enterStreamPlayback).not.toHaveBeenCalled();
+    expect(liveChannels.showPlaybackBanner).toHaveBeenCalledTimes(1);
+    expect(liveChannels.hidePlaybackBanner).not.toHaveBeenCalled();
+    expect(liveChannels.showAiringInfo).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(liveChannels.showAiringInfo).mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        channelName: 'Ｅテレ',
+        title: '別の現在番組',
+        description: '放送中',
+        dismissLabel: '閉じる',
+      }),
+    );
+    expect(liveChannels.exitPlayback).not.toHaveBeenCalled();
+
+    await waitForNextSelect();
+    await pressCurrentProgramme();
+
+    expect(liveChannels.enterPlayback).toHaveBeenCalledTimes(1);
+    expect(liveChannels.showAiringInfo).toHaveBeenCalledTimes(1);
+    expect(liveChannels.hideAiringInfo).toHaveBeenCalledTimes(1);
+    expect(liveChannels.showPlaybackBanner).toHaveBeenCalledTimes(1);
+    expect(liveChannels.exitPlayback).not.toHaveBeenCalled();
   } finally {
     jest.mocked(liveChannels.listChannels).mockResolvedValue({
       channels: [],

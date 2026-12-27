@@ -23,6 +23,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   broadcastDayStart,
+  formatBannerDate,
+  formatClock,
   formatDayTab,
   formatHeaderStamp,
   hourMarks,
@@ -83,6 +85,11 @@ import GuideSettingsModal from './components/GuideSettingsModal';
 import ProgramInfoModal from './components/ProgramInfoModal';
 import { channelLabels } from './guidePresentation';
 import {playbackBannerModel} from './playbackBanner';
+import {stepChannel} from './channelStep';
+import {
+  previewProgramId,
+  type AiringColumn,
+} from './selectedProgram';
 import {guideFromLiveListings} from './liveGuide';
 import {
   formatStreamFault,
@@ -97,11 +104,84 @@ type TranslationStatus =
   | { kind: 'partial'; failedCount: number }
   | { kind: 'failed' };
 
+const TRANSLATION_TOAST_MS = 4000;
+
+function translationToastMessage(
+  status: TranslationStatus,
+  language: UiLanguage,
+): string {
+  const strings = copy(language);
+  switch (status.kind) {
+    case 'translating':
+      return strings.translationProgress(status.textCount);
+    case 'complete':
+      return strings.translationComplete(status.textCount);
+    case 'not-needed':
+      return strings.translationNotNeeded;
+    case 'partial':
+      return strings.translationFailure(status.failedCount);
+    case 'failed':
+      return strings.translationFailed;
+  }
+}
+
 interface GuideActions {
   previousDay: () => void;
   nextDay: () => void;
   jumpToNow: () => void;
   cycleChannelType: () => void;
+}
+
+function playbackTarget(
+  channel: GuideChannel,
+  source: PlaybackSource,
+  identities: PlaylistIdentity[],
+  rows: LiveChannelRef[],
+):
+  | {kind: 'stream'; url: string}
+  | {kind: 'live'; inputId: string; channelId: string}
+  | null {
+  const identity = {
+    id: channel.id,
+    name: channel.name,
+    number: channel.number,
+    serviceNumber: channelLabels(channel).service,
+  };
+  if (source === 'iptv') {
+    const url = matchPlaylistStream(identity, identities);
+    return url === null ? null : {kind: 'stream', url};
+  }
+  if (
+    channel.liveInputId !== undefined &&
+    channel.liveChannelId !== undefined
+  ) {
+    return {
+      kind: 'live',
+      inputId: channel.liveInputId,
+      channelId: channel.liveChannelId,
+    };
+  }
+  const match = matchLiveChannel(identity, identities, rows);
+  if (match === null) {
+    return null;
+  }
+  return {
+    kind: 'live',
+    inputId: match.inputId,
+    channelId: match.id,
+  };
+}
+
+function airingColumns(
+  source: readonly {
+    channel: {id: string};
+    programs: readonly {program: AiringColumn['programs'][number]}[];
+  }[],
+): AiringColumn[] {
+  return source.map(column => ({
+    channelId: column.channel.id,
+    programs: column.programs.map(item => item.program),
+  }));
 }
 
 function GuideLoadingProgress({
@@ -167,6 +247,16 @@ export default function GuideScreen() {
   const [translationStatus, setTranslationStatus] =
     useState<TranslationStatus | null>(null);
   const [translationRetry, setTranslationRetry] = useState(0);
+
+  useEffect(() => {
+    if (translationStatus === null) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setTranslationStatus(null);
+    }, TRANSLATION_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [translationStatus]);
   const [focused, setFocused] = useState<GuideProgram | null>(null);
   const [selectedPreviewChannelId, setSelectedPreviewChannelId] = useState<
     string | null
@@ -214,6 +304,21 @@ export default function GuideScreen() {
   const lastStreamUrlRef = useRef<string | null>(null);
   const selectedPreviewChannelIdRef = useRef<string | null>(null);
   const playbackActiveRef = useRef(false);
+  const airingInfoVisibleRef = useRef(false);
+  const hideAiringInfoRef = useRef(() => {});
+  const showAiringInfoRef = useRef<
+    (channel: GuideChannel, program: GuideProgram | null) => void
+  >(() => {});
+  const playbackInfoVisibleRef = useRef(false);
+  const playbackInfoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const fullscreenSelectAtRef = useRef(0);
+  const hidePlaybackInfoRef = useRef(() => {});
+  const showPlaybackInfoRef = useRef<
+    (channel: GuideChannel, program: GuideProgram | null) => void
+  >(() => {});
+  const handleFullscreenSelectRef = useRef(() => {});
   const guideRef = useRef<XmltvGuide | null>(null);
   const settingsVisibleRef = useRef(false);
   const infoProgramRef = useRef<{
@@ -261,6 +366,14 @@ export default function GuideScreen() {
   infoProgramRef.current = infoProgram;
   topControlsPreferredRef.current = topControlsPreferred;
   playbackActiveRef.current = playbackActive;
+  const playbackSourceRef = useRef(playbackSource);
+  playbackSourceRef.current = playbackSource;
+  const playlistIdentitiesRef = useRef(playlistIdentities);
+  playlistIdentitiesRef.current = playlistIdentities;
+  const liveRowsRef = useRef(liveRows);
+  liveRowsRef.current = liveRows;
+  const languageRef = useRef(language);
+  languageRef.current = language;
 
   function currentGuideTime(): number {
     return Date.now() + clockOffsetRef.current;
@@ -318,6 +431,10 @@ export default function GuideScreen() {
         })),
     }));
   }, [columns, dayStart, hourHeight]);
+  const columnsRef = useRef(columns);
+  columnsRef.current = columns;
+  const laidOutRef = useRef(laidOut);
+  laidOutRef.current = laidOut;
 
   const renderedLaidOut = useMemo(() => {
     if (laidOut.length === 0) {
@@ -570,6 +687,11 @@ export default function GuideScreen() {
           ?.channel ?? null;
   const previewColumn =
     selectedPreviewColumn ?? onAirEntry?.channel ?? laidOut[0]?.channel ?? null;
+  const showingProgramId = previewProgramId(
+    airingColumns(laidOut),
+    selectedPreviewChannelId,
+    now,
+  );
 
   const previewLiveMatch = useMemo(() => {
     if (playbackSource !== 'live' || previewColumn === null) {
@@ -696,6 +818,9 @@ export default function GuideScreen() {
       clearTranslationRetry();
       if (revealFrame.current !== null) {
         cancelAnimationFrame(revealFrame.current);
+      }
+      if (playbackInfoTimerRef.current !== null) {
+        clearTimeout(playbackInfoTimerRef.current);
       }
     };
   }, []);
@@ -889,11 +1014,106 @@ export default function GuideScreen() {
     return () => cancelAnimationFrame(frame);
   }, [dayStart, channelType, programViewport, hourHeight, scrollToken]);
 
+  hideAiringInfoRef.current = () => {
+    airingInfoVisibleRef.current = false;
+    liveChannels.hideAiringInfo();
+  };
+  showAiringInfoRef.current = (channel, program) => {
+    const language = languageRef.current;
+    const time =
+      program === null
+        ? ''
+        : `${formatBannerDate(program.startMs, language)} ${formatClock(
+            program.startMs,
+          )}～${formatClock(program.endMs)}`;
+    airingInfoVisibleRef.current = true;
+    liveChannels.showAiringInfo({
+      channelName: channel.name,
+      title: program?.title.trim() || channel.name,
+      time,
+      description: program?.description.trim() || copy(language).noProgramme,
+      dismissLabel: copy(language).close,
+    });
+  };
+  hidePlaybackInfoRef.current = () => {
+    if (playbackInfoTimerRef.current !== null) {
+      clearTimeout(playbackInfoTimerRef.current);
+      playbackInfoTimerRef.current = null;
+    }
+    playbackInfoVisibleRef.current = false;
+    liveChannels.hidePlaybackBanner();
+  };
+  showPlaybackInfoRef.current = (channel, program) => {
+    const streamUrl = lastStreamUrlRef.current;
+    const matchedIdentity = playlistIdentitiesRef.current.find(
+      identity =>
+        identity.tvgLogo !== undefined &&
+        (identity.streamUrl === streamUrl ||
+          (identity.tvgId !== undefined &&
+            identity.tvgId.replace(/^xmltv:/i, '') ===
+              channel.id.replace(/^xmltv:/i, ''))),
+    );
+    const logoChannel =
+      matchedIdentity?.tvgLogo !== undefined
+        ? {...channel, iconUrl: matchedIdentity.tvgLogo}
+        : channel;
+    if (playbackInfoTimerRef.current !== null) {
+      clearTimeout(playbackInfoTimerRef.current);
+    }
+    playbackInfoVisibleRef.current = true;
+    liveChannels.showPlaybackBanner(
+      playbackBannerModel(
+        logoChannel,
+        program,
+        Date.now(),
+        languageRef.current,
+        guideRef.current?.channels ?? [],
+      ),
+    );
+    // Native LivePreviewModule hides the same banner after 5 seconds.
+    playbackInfoTimerRef.current = setTimeout(() => {
+      playbackInfoTimerRef.current = null;
+      playbackInfoVisibleRef.current = false;
+    }, 5000);
+  };
+  handleFullscreenSelectRef.current = () => {
+    if (!playbackActiveRef.current) {
+      return;
+    }
+    const nowMs = Date.now();
+    if (nowMs - fullscreenSelectAtRef.current < 100) {
+      return;
+    }
+    fullscreenSelectAtRef.current = nowMs;
+    if (airingInfoVisibleRef.current) {
+      hideAiringInfoRef.current();
+      return;
+    }
+    const channelId = selectedPreviewChannelIdRef.current;
+    const channel =
+      channelId === null
+        ? undefined
+        : columnsRef.current.find(item => item.id === channelId);
+    if (channel === undefined) {
+      return;
+    }
+    const guideNow = currentGuideTime();
+    const program =
+      channel.programs.find(
+        item => item.startMs <= guideNow && item.endMs > guideNow,
+      ) ?? null;
+    showAiringInfoRef.current(channel, program);
+  };
+
   const handleBack = useCallback((): boolean => {
+    if (airingInfoVisibleRef.current) {
+      hideAiringInfoRef.current();
+      return true;
+    }
     if (playbackActiveRef.current) {
       playbackActiveRef.current = false;
       setPlaybackActive(false);
-      liveChannels.hidePlaybackBanner();
+      hidePlaybackInfoRef.current();
       liveChannels.exitPlayback();
       return true;
     }
@@ -933,6 +1153,64 @@ export default function GuideScreen() {
       return;
     }
     if (event.eventKeyAction === 0) {
+      return;
+    }
+    if (event.eventType === 'select' && playbackActiveRef.current) {
+      handleFullscreenSelectRef.current();
+      return;
+    }
+    if (
+      (event.eventType === 'channelUp' || event.eventType === 'channelDown') &&
+      playbackActiveRef.current
+    ) {
+      const currentId = selectedPreviewChannelIdRef.current;
+      if (currentId === null) {
+        return;
+      }
+      const nextChannel = stepChannel(
+        columnsRef.current,
+        currentId,
+        event.eventType === 'channelUp' ? 'next' : 'previous',
+        channel =>
+          playbackTarget(
+            channel,
+            playbackSourceRef.current,
+            playlistIdentitiesRef.current,
+            liveRowsRef.current,
+          ) !== null,
+      );
+      if (nextChannel === null) {
+        return;
+      }
+      const nowMs = currentGuideTime();
+      const airing =
+        nextChannel.programs.find(
+          program => program.startMs <= nowMs && program.endMs > nowMs,
+        ) ?? null;
+      if (!openPlaybackRef.current(nextChannel, airing)) {
+        return;
+      }
+      if (airing !== null) {
+        epgFocusEngagedRef.current = true;
+        setPreferredToken(airing.id);
+        setFocused(airing);
+      }
+      const columnIndex = columnsRef.current.findIndex(
+        channel => channel.id === nextChannel.id,
+      );
+      if (columnIndex < 0) {
+        return;
+      }
+      const cell = laidOutRef.current
+        .find(column => column.channel.id === nextChannel.id)
+        ?.programs.find(
+          item => airing !== null && item.program.id === airing.id,
+        );
+      if (cell !== undefined) {
+        revealRef.current(columnIndex, cell.top, cell.height);
+      } else {
+        revealRef.current(columnIndex, scrollY.current + 8, 1);
+      }
       return;
     }
     if (event.eventType === 'back') {
@@ -1356,6 +1634,8 @@ export default function GuideScreen() {
     if (!next) {
       playbackActiveRef.current = false;
       setPlaybackActive(false);
+      hideAiringInfoRef.current();
+      hidePlaybackInfoRef.current();
       liveChannels.stop();
     }
     saveLivePreviewEnabled(next).catch(caught => {
@@ -1469,53 +1749,68 @@ export default function GuideScreen() {
     },
     [reveal],
   );
+  const revealRef = useRef(reveal);
+  revealRef.current = reveal;
+  const openPlaybackRef = useRef<
+    (channel: GuideChannel, program: GuideProgram | null) => boolean
+  >(() => false);
+  openPlaybackRef.current = (channel, program) => {
+    const target = playbackTarget(
+      channel,
+      playbackSourceRef.current,
+      playlistIdentitiesRef.current,
+      liveRowsRef.current,
+    );
+    if (target === null) {
+      return false;
+    }
+    if (tuneTimer.current !== null) {
+      clearTimeout(tuneTimer.current);
+      tuneTimer.current = null;
+    }
+    playbackActiveRef.current = true;
+    setPlaybackActive(true);
+    if (airingInfoVisibleRef.current) {
+      hideAiringInfoRef.current();
+    }
+    if (target.kind === 'stream') {
+      lastStreamUrlRef.current = target.url;
+      lastMatchedRef.current = null;
+      liveChannels.enterStreamPlayback(target.url);
+    } else {
+      lastStreamUrlRef.current = null;
+      lastMatchedRef.current = {
+        id: target.channelId,
+        inputId: target.inputId,
+        displayName: channel.name,
+        displayNumber: channel.number,
+      };
+      liveChannels.enterPlayback(target.inputId, target.channelId);
+    }
+    showPlaybackInfoRef.current(channel, program);
+    selectedPreviewChannelIdRef.current = channel.id;
+    setSelectedPreviewChannelId(channel.id);
+    return true;
+  };
 
   const onProgramPress = useCallback(
     (program: GuideProgram, channel: GuideChannel) => {
+      if (playbackActiveRef.current) {
+        handleFullscreenSelectRef.current();
+        return;
+      }
       const currentTime = currentGuideTime();
       if (program.startMs > currentTime || program.endMs <= currentTime) {
         setInfoProgram({ program, channelName: channel.name });
         return;
       }
-      const streamUrl =
-        playbackSource === 'iptv'
-          ? matchPlaylistStream(
-              {
-                id: channel.id,
-                name: channel.name,
-                number: channel.number,
-                serviceNumber: channelLabels(channel).service,
-              },
-              playlistIdentities,
-            )
-          : null;
-      const match =
-        playbackSource === 'live'
-          ? channel.liveInputId !== undefined &&
-            channel.liveChannelId !== undefined
-            ? {
-                id: channel.liveChannelId,
-                inputId: channel.liveInputId,
-                displayName: channel.name,
-                displayNumber: channel.number,
-              }
-            : matchLiveChannel(
-                {
-                  id: channel.id,
-                  name: channel.name,
-                  number: channel.number,
-                  serviceNumber: channelLabels(channel).service,
-                },
-                playlistIdentities,
-                liveRows,
-              )
-          : null;
-      if (playbackSource === 'iptv' && streamUrl === null) {
-        selectedPreviewChannelIdRef.current = channel.id;
-        setSelectedPreviewChannelId(channel.id);
-        return;
-      }
-      if (playbackSource === 'live' && match === null) {
+      const target = playbackTarget(
+        channel,
+        playbackSourceRef.current,
+        playlistIdentitiesRef.current,
+        liveRowsRef.current,
+      );
+      if (target === null) {
         selectedPreviewChannelIdRef.current = channel.id;
         setSelectedPreviewChannelId(channel.id);
         return;
@@ -1524,38 +1819,14 @@ export default function GuideScreen() {
         selectedPreviewChannelIdRef.current === channel.id ||
         selectedPreviewChannelId === channel.id
       ) {
-        if (tuneTimer.current !== null) {
-          clearTimeout(tuneTimer.current);
-          tuneTimer.current = null;
-        }
-        playbackActiveRef.current = true;
-        setPlaybackActive(true);
-        if (playbackSource === 'iptv' && streamUrl !== null) {
-          liveChannels.enterStreamPlayback(streamUrl);
-        } else if (match !== null) {
-          liveChannels.enterPlayback(match.inputId, match.id);
-        }
-        const matchedIdentity = playlistIdentities.find(identity =>
-          identity.tvgLogo !== undefined &&
-          (
-            identity.streamUrl === streamUrl ||
-            (identity.tvgId !== undefined &&
-              identity.tvgId.replace(/^xmltv:/i, '') === channel.id.replace(/^xmltv:/i, ''))
-          ),
-        );
-        const logoChannel = matchedIdentity?.tvgLogo !== undefined
-          ? {...channel, iconUrl: matchedIdentity.tvgLogo}
-          : channel;
-        const guideChannels = guideRef.current?.channels ?? [];
-        liveChannels.showPlaybackBanner(
-          playbackBannerModel(logoChannel, program, Date.now(), language, guideChannels),
-        );
+        openPlaybackRef.current(channel, program);
+        fullscreenSelectAtRef.current = Date.now();
         return;
       }
       selectedPreviewChannelIdRef.current = channel.id;
       setSelectedPreviewChannelId(channel.id);
     },
-    [playlistIdentities, liveRows, selectedPreviewChannelId, playbackSource],
+    [selectedPreviewChannelId],
   );
 
   function selectDay(next: number | undefined) {
@@ -1649,35 +1920,30 @@ export default function GuideScreen() {
           <Text style={styles.loadLabel}>{copy(language).settings}</Text>
         </Pressable>
       </View>
-      {error !== null || translationStatus !== null ? (
+      {error !== null ? (
         <View testID="guide-message-strip" style={styles.messageStrip}>
-          {error !== null ? <Text style={styles.error}>{error}</Text> : null}
-          {translationStatus !== null ? (
+          <Text style={styles.error}>{error}</Text>
+        </View>
+      ) : null}
+      {translationStatus !== null ? (
+        <View
+          pointerEvents="none"
+          testID="guide-toast"
+          accessibilityLiveRegion="polite"
+          style={[styles.toast, { bottom: Math.max(insets.bottom, 28) }]}
+        >
+          <View style={styles.toastCard}>
             <Text
               style={
                 translationStatus.kind === 'partial' ||
                 translationStatus.kind === 'failed'
-                  ? styles.error
-                  : styles.status
+                  ? styles.toastError
+                  : styles.toastText
               }
             >
-              {translationStatus.kind === 'translating'
-                ? copy(language).translationProgress(
-                    translationStatus.textCount,
-                  )
-                : translationStatus.kind === 'complete'
-                ? copy(language).translationComplete(
-                    translationStatus.textCount,
-                  )
-                : translationStatus.kind === 'not-needed'
-                ? copy(language).translationNotNeeded
-                : translationStatus.kind === 'partial'
-                ? copy(language).translationFailure(
-                    translationStatus.failedCount,
-                  )
-                : copy(language).translationFailed}
+              {translationToastMessage(translationStatus, language)}
             </Text>
-          ) : null}
+          </View>
         </View>
       ) : null}
 
@@ -1886,6 +2152,7 @@ export default function GuideScreen() {
               language={language}
               now={now}
               highlightedId={highlightedId}
+              selectedProgramId={showingProgramId}
               preferredToken={preferredToken}
               bodyRef={bodyRef}
               timeLeftRef={timeLeftRef}
@@ -1901,7 +2168,6 @@ export default function GuideScreen() {
               }}
               onProgramFocus={onProgramFocus}
               onProgramPress={onProgramPress}
-              onAirId={onAir?.id ?? null}
             />
           ) : null}
         </View>
@@ -2211,11 +2477,29 @@ const styles = StyleSheet.create({
     color: colors.error,
     fontSize: 12,
   },
-  status: {
-    paddingVertical: 2,
-    textAlign: 'right',
-    color: chrome.muted,
-    fontSize: 12,
+  toast: {
+    position: 'absolute',
+    left: 48,
+    right: 48,
+    zIndex: 40,
+    alignItems: 'center',
+  },
+  toastCard: {
+    maxWidth: 720,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 20,
+    backgroundColor: 'rgba(48, 48, 48, 0.94)',
+  },
+  toastText: {
+    color: '#f2f2f2',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  toastError: {
+    color: colors.error,
+    fontSize: 14,
+    textAlign: 'center',
   },
   dateRow: {
     minHeight: 34,

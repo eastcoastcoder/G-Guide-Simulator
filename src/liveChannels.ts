@@ -114,6 +114,26 @@ export function hidePlaybackBanner(): void {
   }
 }
 
+export interface AiringInfoPayload {
+  channelName: string;
+  title: string;
+  time: string;
+  description: string;
+  dismissLabel: string;
+}
+
+export function showAiringInfo(payload: AiringInfoPayload): void {
+  if (typeof native?.showAiringInfo === 'function') {
+    native.showAiringInfo(payload);
+  }
+}
+
+export function hideAiringInfo(): void {
+  if (typeof native?.hideAiringInfo === 'function') {
+    native.hideAiringInfo();
+  }
+}
+
 export function showStreamNotice(message: string): void {
   if (typeof native?.showStreamNotice === 'function') {
     native.showStreamNotice(message);

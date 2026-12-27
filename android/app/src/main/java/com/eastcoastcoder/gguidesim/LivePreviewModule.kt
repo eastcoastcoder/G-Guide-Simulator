@@ -1,4 +1,4 @@
-package com.mytvapp
+package com.eastcoastcoder.gguidesim
 
 import android.app.Activity
 import android.graphics.Bitmap
@@ -74,6 +74,7 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   private var streamActive = false
   private var fullScreenStack: FrameLayout? = null
   private var playbackBanner: FrameLayout? = null
+  private var airingInfo: FrameLayout? = null
   private var streamNotice: TextView? = null
   private var streamNoticeText: String? = null
   private val mainHandler = Handler(Looper.getMainLooper())
@@ -101,8 +102,36 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
     getActivity()?.runOnUiThread(action)
   }
 
+  private fun contentRoot(): ViewGroup? =
+    getActivity()?.findViewById(android.R.id.content)
+
+  private fun placeInContent(view: View, params: FrameLayout.LayoutParams): Boolean {
+    val root = contentRoot() ?: return false
+    val reattached = view.parent != root
+    if (reattached) {
+      (view.parent as? ViewGroup)?.removeView(view)
+      root.addView(view, params)
+    } else {
+      view.layoutParams = params
+    }
+    view.bringToFront()
+    return reattached
+  }
+
+  private fun rebindStreamPlayer(view: PlayerView) {
+    val player = exoPlayer
+    view.player = null
+    view.player = player
+    player?.play()
+  }
+
   private fun ensureView(): TvView {
-    tvView?.let { return it }
+    tvView?.let { view ->
+      if (view.parent == null) {
+        contentRoot()?.addView(view)
+      }
+      return view
+    }
     val activity = getActivity() ?: throw IllegalStateException("No activity")
     val root = activity.findViewById<ViewGroup>(android.R.id.content)
     val view = TvView(activity)
@@ -117,7 +146,12 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   }
 
   private fun ensureStreamView(): PlayerView {
-    playerView?.let { return it }
+    playerView?.let { view ->
+      if (view.parent == null) {
+        contentRoot()?.addView(view)
+      }
+      return view
+    }
     val activity = getActivity() ?: throw IllegalStateException("No activity")
     val root = activity.findViewById<ViewGroup>(android.R.id.content)
     val view = PlayerView(activity)
@@ -336,6 +370,7 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
     playbackBannerTimer?.let(mainHandler::removeCallbacks)
     playbackBannerTimer = null
     playbackBanner?.visibility = View.GONE
+    hideAiringInfoNow()
     val stack = fullScreenStack ?: return
     (stack.parent as? ViewGroup)?.removeView(stack)
     fullScreenStack = null
@@ -565,6 +600,95 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun hidePlaybackBanner() {
     onMainThread { hidePlaybackBannerNow() }
+  }
+
+  private fun hideAiringInfoNow() {
+    airingInfo?.visibility = View.GONE
+  }
+
+  @ReactMethod
+  fun showAiringInfo(payload: ReadableMap) {
+    onMainThread {
+      val stack = fullScreenStack ?: return@onMainThread
+      val typeface = bannerTypeface()
+      val panel = airingInfo ?: FrameLayout(reactContext).also {
+        airingInfo = it
+        it.isClickable = false
+        it.isFocusable = false
+      }
+      panel.removeAllViews()
+      panel.addView(View(reactContext).apply {
+        setBackgroundColor(Color.argb(184, 0, 0, 0))
+      }, FrameLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT,
+        ViewGroup.LayoutParams.MATCH_PARENT,
+      ))
+      val card = LinearLayout(reactContext).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.parseColor("#222222"))
+        setPadding(dp(24), dp(24), dp(24), dp(24))
+      }
+      card.addView(textView(
+        payload.getString("channelName") ?: "",
+        16f,
+        Color.parseColor("#aaaaaa"),
+        typeface,
+      ))
+      card.addView(textView(
+        payload.getString("title") ?: "",
+        28f,
+        Color.WHITE,
+        typeface,
+      ).apply {
+        setPadding(0, dp(8), 0, 0)
+      })
+      card.addView(textView(
+        payload.getString("time") ?: "",
+        18f,
+        Color.parseColor("#d0d0d0"),
+        typeface,
+      ).apply {
+        setPadding(0, dp(10), 0, dp(16))
+      })
+      card.addView(textView(
+        payload.getString("description") ?: "",
+        18f,
+        Color.WHITE,
+        typeface,
+      ).apply {
+        maxLines = 8
+        ellipsize = TextUtils.TruncateAt.END
+      })
+      card.addView(textView(
+        payload.getString("dismissLabel") ?: "",
+        16f,
+        Color.WHITE,
+        typeface,
+      ).apply {
+        setPadding(0, dp(20), 0, 0)
+        gravity = Gravity.END
+      })
+      panel.addView(card, FrameLayout.LayoutParams(
+        dp(720),
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+      ).apply {
+        gravity = Gravity.CENTER
+      })
+      if (panel.parent != stack) {
+        (panel.parent as? ViewGroup)?.removeView(panel)
+        stack.addView(panel, FrameLayout.LayoutParams(
+          ViewGroup.LayoutParams.MATCH_PARENT,
+          ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+      }
+      panel.visibility = View.VISIBLE
+      panel.bringToFront()
+    }
+  }
+
+  @ReactMethod
+  fun hideAiringInfo() {
+    onMainThread { hideAiringInfoNow() }
   }
 
   @ReactMethod
@@ -857,7 +981,7 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
       params.topMargin = pixelY
       if (streamActive) {
         val streamView = ensureStreamView()
-        streamView.layoutParams = params
+        placeInContent(streamView, params)
         streamView.visibility = View.VISIBLE
         view.visibility = View.GONE
         streamNoticeText?.let { showStreamNoticeNow(it) }
@@ -917,9 +1041,8 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
         val params = FrameLayout.LayoutParams(frameWidth, frameHeight)
         params.leftMargin = frameX
         params.topMargin = frameY
-        view.layoutParams = params
+        placeInContent(view, params)
         view.visibility = View.VISIBLE
-        view.bringToFront()
       }
       prepareStream(url)
       streamNoticeText?.let { showStreamNoticeNow(it) }
@@ -973,8 +1096,8 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   @ReactMethod
   fun exitPlayback() {
     playbackActive = false
-    hidePlaybackBannerNow()
     onMainThread {
+      hidePlaybackBannerNow()
       removeFullScreenStack()
       tvView?.setZOrderMediaOverlay(true)
       if (streamActive) {
@@ -983,9 +1106,14 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
           val params = FrameLayout.LayoutParams(frameWidth, frameHeight)
           params.leftMargin = frameX
           params.topMargin = frameY
-          view.layoutParams = params
+          val reattached = placeInContent(view, params)
+          view.useController = false
           view.visibility = View.VISIBLE
-          exoPlayer?.play()
+          if (reattached) {
+            rebindStreamPlayer(view)
+          } else {
+            exoPlayer?.play()
+          }
           streamNoticeText?.let { showStreamNoticeNow(it) }
         } else {
           view.visibility = View.GONE
@@ -997,7 +1125,8 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
         val params = FrameLayout.LayoutParams(frameWidth, frameHeight)
         params.leftMargin = frameX
         params.topMargin = frameY
-        view.layoutParams = params
+        placeInContent(view, params)
+        view.setZOrderMediaOverlay(true)
         view.visibility = View.VISIBLE
         tunePending = lastInputId != null && lastChannelId != null
         view.post { dispatchPendingTune() }

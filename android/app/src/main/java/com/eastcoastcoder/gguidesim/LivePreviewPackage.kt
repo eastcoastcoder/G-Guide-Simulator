@@ -1,4 +1,4 @@
-package com.mytvapp
+package com.eastcoastcoder.gguidesim
 
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule

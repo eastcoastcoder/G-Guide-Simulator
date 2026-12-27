@@ -1,4 +1,4 @@
-package com.mytvapp
+package com.eastcoastcoder.gguidesim
 
 import android.app.Application
 import com.facebook.react.PackageList
