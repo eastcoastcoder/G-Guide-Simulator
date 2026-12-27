@@ -3,6 +3,30 @@ export type UiLanguage = 'Japanese' | 'English';
 export function copy(language: UiLanguage) {
   const english = language === 'English';
   return {
+    playbackBanner: {
+      serviceLabels: {
+        GR: english ? 'D' : '地上D',
+        BS: english ? 'BS' : 'BS',
+        CS: english ? 'CS' : 'CS',
+        SKY: english ? 'SKY' : 'SKY',
+        BS4K: english ? 'BS4K' : 'BS4K',
+      },
+      pictureLabel: english ? 'Picture' : '画面モード',
+      pictureValue: english ? 'Full' : 'フル',
+      audioLabel: english ? 'Audio' : '音声切換',
+      audioValue: english ? 'Stereo' : 'ステレオ',
+    },
+    serviceLabels: {
+      GR: english ? 'D' : '地上D',
+      BS: 'BS',
+      CS: 'CS',
+      SKY: 'SKY',
+      BS4K: 'BS4K',
+    },
+    playbackPictureLabel: english ? 'Picture' : '画面モード',
+    playbackPictureValue: english ? 'Full' : 'フル',
+    playbackAudioLabel: english ? 'Audio' : '音声切換',
+    playbackAudioValue: english ? 'Stereo' : 'ステレオ',
     guideTitles: {
       GR: english ? 'Terrestrial guide' : '地上D番組表',
       BS: english ? 'BS guide' : 'ＢＳ番組表',
@@ -61,6 +85,15 @@ export function copy(language: UiLanguage) {
     streamUnavailable: english
       ? 'Stream unavailable'
       : 'ストリームを再生できません',
+    streamRenew: english
+      ? 'IPTV link was rejected. Renew the playlist subscription.'
+      : 'IPTV リンクが拒否されました。プレイリストの契約を更新してください。',
+    streamUnreachable: english
+      ? 'IPTV link did not respond. Check the playlist address.'
+      : 'IPTV リンクに接続できません。アドレスを確認してください。',
+    streamFailed: english
+      ? 'IPTV playback failed.'
+      : 'IPTV を再生できません。',
     playbackSource: english ? 'Playback source' : '再生ソース',
     playbackSourceIptv: 'IPTV',
     playbackSourceLive: english ? 'Live Channels' : 'Live Channels',

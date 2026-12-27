@@ -82,7 +82,13 @@ import ProgramBanner from './components/ProgramBanner';
 import GuideSettingsModal from './components/GuideSettingsModal';
 import ProgramInfoModal from './components/ProgramInfoModal';
 import { channelLabels } from './guidePresentation';
+import {playbackBannerModel} from './playbackBanner';
 import {guideFromLiveListings} from './liveGuide';
+import {
+  formatStreamFault,
+  isNetworkErrorCode,
+  type StreamFault,
+} from './streamFault';
 
 type TranslationStatus =
   | { kind: 'translating'; textCount: number }
@@ -183,6 +189,8 @@ export default function GuideScreen() {
   const [liveStatus, setLiveStatus] =
     useState<LivePreviewStatus>('unavailable');
   const [streamUnavailable, setStreamUnavailable] = useState(false);
+  const [streamFault, setStreamFault] = useState<StreamFault | null>(null);
+  const [playlistFault, setPlaylistFault] = useState<StreamFault | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [topControlsPreferred, setTopControlsPreferred] = useState(false);
   const [focusCursorEnabled, setFocusCursorEnabled] = useState(true);
@@ -708,10 +716,20 @@ export default function GuideScreen() {
   }, [windowDimensions.width, windowDimensions.height, livePreviewEnabled]);
 
   useEffect(() => {
-    const subscription = liveChannels.subscribeStatus(status => {
+    const subscription = liveChannels.subscribeStatus((status, fault) => {
       setLiveStatus(status);
       if (playbackSource === 'iptv') {
-        setStreamUnavailable(status === 'unavailable');
+        const failed = status === 'unavailable';
+        setStreamUnavailable(failed);
+        setStreamFault(
+          failed
+            ? {
+                httpStatus: fault?.httpStatus ?? null,
+                errorCode: fault?.errorCode ?? null,
+                network: isNetworkErrorCode(fault?.errorCode ?? null),
+              }
+            : null,
+        );
       }
     });
     return () => subscription?.remove();
@@ -747,18 +765,34 @@ export default function GuideScreen() {
     let cancelled = false;
     if (playlistUrl.trim() === '') {
       setPlaylistIdentities([]);
+      setPlaylistFault(null);
       return;
     }
     if (playlistProblem(playlistUrl) !== null) {
       setPlaylistIdentities([]);
+      setPlaylistFault(null);
       return;
     }
     fetch(playlistUrl.trim())
-      .then(response => (response.ok ? response.text() : ''))
+      .then(async response => {
+        if (!response.ok) {
+          if (!cancelled) {
+            setPlaylistIdentities([]);
+            setPlaylistFault({
+              httpStatus: response.status,
+              errorCode: null,
+              network: response.status === 408 || response.status >= 500,
+            });
+          }
+          return null;
+        }
+        return response.text();
+      })
       .then(text => {
-        if (cancelled) {
+        if (cancelled || text === null) {
           return;
         }
+        setPlaylistFault(null);
         setPlaylistIdentities(parsePlaylistIdentities(text));
         const detectedEpgUrl = parsePlaylistEpgUrl(text);
         if (detectedEpgUrl !== null && url.trim() === '' && !urlDirty.current) {
@@ -787,12 +821,43 @@ export default function GuideScreen() {
       .catch(() => {
         if (!cancelled) {
           setPlaylistIdentities([]);
+          setPlaylistFault({
+            httpStatus: null,
+            errorCode: null,
+            network: true,
+          });
         }
       });
     return () => {
       cancelled = true;
     };
   }, [playlistUrl, url, language]);
+
+  const faultNotice = useMemo(() => {
+    const fault = streamFault ?? playlistFault;
+    if (playbackSource !== 'iptv' || fault === null) {
+      return null;
+    }
+    return formatStreamFault(fault, language);
+  }, [streamFault, playlistFault, playbackSource, language]);
+
+  useEffect(() => {
+    return () => {
+      liveChannels.hideStreamNotice();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (faultNotice === null) {
+      liveChannels.hideStreamNotice();
+      return;
+    }
+    const text =
+      faultNotice.detail === ''
+        ? faultNotice.headline
+        : `${faultNotice.headline}\n${faultNotice.detail}`;
+    liveChannels.showStreamNotice(text);
+  }, [faultNotice]);
 
   useEffect(() => {
     if (!epgFocusEngagedRef.current) {
@@ -828,6 +893,7 @@ export default function GuideScreen() {
     if (playbackActiveRef.current) {
       playbackActiveRef.current = false;
       setPlaybackActive(false);
+      liveChannels.hidePlaybackBanner();
       liveChannels.exitPlayback();
       return true;
     }
@@ -1469,6 +1535,21 @@ export default function GuideScreen() {
         } else if (match !== null) {
           liveChannels.enterPlayback(match.inputId, match.id);
         }
+        const matchedIdentity = playlistIdentities.find(identity =>
+          identity.tvgLogo !== undefined &&
+          (
+            identity.streamUrl === streamUrl ||
+            (identity.tvgId !== undefined &&
+              identity.tvgId.replace(/^xmltv:/i, '') === channel.id.replace(/^xmltv:/i, ''))
+          ),
+        );
+        const logoChannel = matchedIdentity?.tvgLogo !== undefined
+          ? {...channel, iconUrl: matchedIdentity.tvgLogo}
+          : channel;
+        const guideChannels = guideRef.current?.channels ?? [];
+        liveChannels.showPlaybackBanner(
+          playbackBannerModel(logoChannel, program, Date.now(), language, guideChannels),
+        );
         return;
       }
       selectedPreviewChannelIdRef.current = channel.id;
@@ -1733,13 +1814,16 @@ export default function GuideScreen() {
                 </Text>
               </View>
             ) : playbackSource === 'iptv' &&
-              (playlistIdentities.length === 0 ||
+              (faultNotice !== null ||
+                playlistIdentities.length === 0 ||
                 streamUnavailable ||
                 previewMatch === null) &&
               previewColumn !== null ? (
               <View style={styles.liveCaption} pointerEvents="none">
                 <Text style={styles.liveCaptionText}>
-                  {playlistIdentities.length === 0
+                  {faultNotice !== null
+                    ? faultNotice.headline
+                    : playlistIdentities.length === 0
                     ? copy(language).emptyPlaylist
                     : streamUnavailable
                     ? copy(language).streamUnavailable
@@ -1756,6 +1840,15 @@ export default function GuideScreen() {
           <ProgramBanner program={bannerProgram} language={language} />
         ) : null}
       </View>
+
+      {faultNotice !== null ? (
+        <View testID="stream-fault" style={styles.streamFault}>
+          <Text style={styles.streamFaultHeadline}>{faultNotice.headline}</Text>
+          {faultNotice.detail !== '' ? (
+            <Text style={styles.streamFaultDetail}>{faultNotice.detail}</Text>
+          ) : null}
+        </View>
+      ) : null}
 
       {guide === null && (!initialLoadSettled || bootLoading) ? (
         <View pointerEvents="box-none" style={styles.empty}>
@@ -2037,6 +2130,23 @@ const styles = StyleSheet.create({
   liveCaptionText: {
     color: '#ffffff',
     fontSize: 13,
+    fontWeight: '700',
+  },
+  streamFault: {
+    marginHorizontal: 8,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: colors.error,
+  },
+  streamFaultHeadline: {
+    color: '#1a0000',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  streamFaultDetail: {
+    color: '#1a0000',
+    fontSize: 14,
     fontWeight: '700',
   },
   brandRow: {

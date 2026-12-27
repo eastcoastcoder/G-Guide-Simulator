@@ -2,6 +2,7 @@ export interface PlaylistIdentity {
   tvgId?: string;
   tvgName?: string;
   tvgChno?: string;
+  tvgLogo?: string;
   title: string;
   streamUrl?: string;
 }
@@ -102,6 +103,9 @@ export function parsePlaylistIdentities(m3u: string): PlaylistIdentity[] {
       tvgId: attributes['tvg-id'] || undefined,
       tvgName: attributes['tvg-name'] || undefined,
       tvgChno: attributes['tvg-chno'] || undefined,
+      tvgLogo: /^https?:\/\//i.test(attributes['tvg-logo'] ?? '')
+        ? attributes['tvg-logo'].trim()
+        : undefined,
       title,
       streamUrl,
     });
