@@ -82,8 +82,8 @@ android {
         applicationId "com.eastcoastcoder.gguidesim"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode project.findProperty("androidVersionCode")?.toInteger() ?: 1
+        versionName project.findProperty("androidVersionName") ?: "1.0"
         manifestPlaceholders["usesCleartextTraffic"] = "true"
     }
     signingConfigs {

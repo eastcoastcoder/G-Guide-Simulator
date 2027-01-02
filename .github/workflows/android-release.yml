@@ -2,9 +2,13 @@ name: Build Android release APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - develop
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-release-${{ github.ref }}
@@ -18,6 +22,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -52,10 +58,58 @@ jobs:
             "ndk;27.1.12297006" \
             "cmake;3.22.1"
 
+      - name: Calculate APK version
+        id: version
+        shell: bash
+        run: |
+          branch="${GITHUB_REF_NAME}"
+          base_tag="$(git tag --merged HEAD --sort=-v:refname | grep '^v[0-9]' | head -n1)"
+          if [[ -n "$base_tag" ]]; then
+            stable="${base_tag#v}"
+          else
+            stable="1.0.0"
+          fi
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$branch" == "develop" ]] || [[ "$branch" == "develop" ]]; then
+            existing="$(git tag --points-at HEAD | grep -E "^v[0-9]+\.[0-9]+\.[0-9]+-develop\." | sort -V | tail -n1)"
+            if [[ -n "$existing" ]]; then
+              version="${existing#v}"
+              tag="$existing"
+            else
+              IFS='.' read -r major minor patch <<<"$stable"
+              patch=$((patch + 1))
+              version="${major}.${minor}.${patch}-develop.${GITHUB_SHA::7}.${GITHUB_RUN_NUMBER}"
+              tag="v${version}"
+            fi
+            prerelease="true"
+          else
+            existing="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)"
+            if [[ -n "$existing" ]]; then
+              version="${existing#v}"
+              tag="$existing"
+            else
+              IFS='.' read -r major minor patch <<<"$stable"
+              patch=$((patch + 1))
+              version="${major}.${minor}.${patch}"
+              tag="v${version}"
+            fi
+            prerelease="false"
+          fi
+
+          version_code="$(git rev-list --count HEAD)"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "version_code=$version_code" >>"$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >>"$GITHUB_OUTPUT"
+
       # Build ARM TV hardware only; local debug builds keep all four ABIs.
       - name: Build release APK
         working-directory: android
-        run: ./gradlew assembleRelease --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+        run: |
+          ./gradlew assembleRelease --no-daemon --stacktrace \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+            -PandroidVersionName="${{ steps.version.outputs.version }}" \
+            -PandroidVersionCode="${{ steps.version.outputs.version_code }}"
 
       # The app uses the debug keystore tracked in the repository; no secrets are needed.
       - name: Verify release APK
@@ -66,13 +120,34 @@ jobs:
           sdk_root="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
           badging="$("$sdk_root/build-tools/36.0.0/aapt" dump badging "$apk")"
           grep -F "package: name='com.eastcoastcoder.gguidesim'" <<<"$badging"
-          grep -F "versionCode='1'" <<<"$badging"
-          grep -F "versionName='1.0'" <<<"$badging"
+          grep -F "versionCode='${{ steps.version.outputs.version_code }}'" <<<"$badging"
+          grep -F "versionName='${{ steps.version.outputs.version }}'" <<<"$badging"
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
         with:
-          name: g-guide-simulator-1.0
+          name: g-guide-simulator-${{ steps.version.outputs.version }}
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          version="${{ steps.version.outputs.version }}"
+          apk="android/app/build/outputs/apk/release/app-release.apk"
+          if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            exit 0
+          fi
+          prerelease=""
+          if [[ "${{ steps.version.outputs.prerelease }}" == "true" ]]; then
+            prerelease="--prerelease"
+          fi
+          gh release create "$tag" "$apk" \
+            --repo "${{ github.repository }}" \
+            --title "G-Guide Simulator $version" \
+            --notes "Android TV release APK for G-Guide Simulator $version." \
+            $prerelease
