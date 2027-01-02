@@ -14,15 +14,19 @@ beforeEach(async () => {
   await AsyncStorage.clear();
 });
 
-test('accepts empty and m3u playlist addresses', () => {
+test('accepts empty, m3u, and HTTP(S) playlist addresses', () => {
   expect(playlistProblem('')).toBeNull();
   expect(playlistProblem('  ')).toBeNull();
   expect(
     playlistProblem('https://example.test/live/channels.m3u8?token=1'),
   ).toBeNull();
   expect(playlistProblem('https://example.test/channels.M3U')).toBeNull();
-  expect(playlistProblem('/storage/emulated/0/tv.m3u')).toBeNull();
   expect(playlistProblem('https://example.test/get.php')).toBe(
+    'playlist-extension',
+  );
+  expect(playlistProblem('http://example.test/playlist')).toBeNull();
+  expect(playlistProblem('/storage/emulated/0/tv.m3u')).toBeNull();
+  expect(playlistProblem('ftp://example.test/playlist')).toBe(
     'playlist-extension',
   );
 });

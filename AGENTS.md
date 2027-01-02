@@ -38,6 +38,10 @@ A non-trivial bug or feature is tracked by one GitHub issue. Use the label `bug`
 
 Trivial changes and documentation-only changes do not need an issue. If a request already includes a complete checklist, use that checklist and do not open a second issue for the same bug or feature.
 
+## Branch targets
+
+For new bug fixes and features, base the work branch on `develop` and target the pull request to `develop`. Do not target `main` unless the user explicitly requests it.
+
 ### Implementation
 
 - Before editing, read the open issue with GitHub MCP.

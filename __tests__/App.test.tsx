@@ -8,6 +8,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import {BackHandler, Text} from 'react-native';
 import App from '../App';
 import * as liveChannels from '../src/liveChannels';
+import * as setupServer from '../src/setupServer';
 import * as xmltv from '../src/xmltv';
 import {
   FOCUS_CURSOR_STORAGE_KEY,
@@ -776,16 +777,10 @@ test('selecting the same current programme twice opens its channel', async () =>
 });
 
 test('auto-populates and loads EPG from the M3U header', async () => {
-  const fetchMock = jest.fn(async (input: RequestInfo | URL) => {
-    const request = String(input);
-    if (request === 'https://example.test/channels.m3u8') {
-      return {
-        ok: true,
-        status: 200,
-        text: async () =>
-          '#EXTM3U url-tvg="https://example.test/auto.xml"\n#EXTINF:-1,Channel',
-      };
-    }
+  const detectPlaylist = jest
+    .spyOn(setupServer, 'detectSetupPlaylist')
+    .mockResolvedValue('https://example.test/auto.xml');
+  const fetchMock = jest.fn(async (_input: RequestInfo | URL) => {
     return {
       ok: true,
       status: 200,
@@ -802,14 +797,26 @@ test('auto-populates and loads EPG from the M3U header', async () => {
     });
     await flush();
     await ReactTestRenderer.act(() => {
-      renderer!.root
-        .findByProps({ placeholder: 'M3U / M3U8' })
+      renderer!.root.findByProps({placeholder: 'HTTP playlist'})
         .props.onChangeText('https://example.test/channels.m3u8');
     });
     await flush();
+    await ReactTestRenderer.act(async () => {
+      renderer!.root.findByProps({placeholder: 'HTTP playlist'})
+        .props.onEndEditing();
+      await flush();
+    });
     expect(
       renderer!.root.findByProps({ placeholder: 'XMLTV URL' }).props.value,
     ).toBe('https://example.test/auto.xml');
+    expect(detectPlaylist).toHaveBeenCalledWith(
+      'https://example.test/channels.m3u8',
+    );
+    await ReactTestRenderer.act(async () => {
+      renderer!.root.findByProps({accessibilityLabel: 'Load guide'})
+        .props.onPress();
+      await flush();
+    });
     expect(
       fetchMock.mock.calls.some(([request]) =>
         String(request).endsWith('/auto.xml'),
@@ -821,6 +828,7 @@ test('auto-populates and loads EPG from the M3U header', async () => {
     await ReactTestRenderer.act(() => {
       renderer!.unmount();
     });
+    detectPlaylist.mockRestore();
     globalThis.fetch = originalFetch;
   }
 });
@@ -857,7 +865,7 @@ test('loads a saved EPG on the next launch and keeps the playlist', async () => 
       renderer!.root.findByProps({ placeholder: 'XMLTV URL' }).props.value,
     ).toBe('https://example.test/saved.xml');
     expect(
-      renderer!.root.findByProps({ placeholder: 'M3U / M3U8' }).props.value,
+      renderer!.root.findByProps({ placeholder: 'HTTP playlist' }).props.value,
     ).toBe('https://example.test/channels.m3u8');
   } finally {
     await ReactTestRenderer.act(() => {
@@ -867,7 +875,7 @@ test('loads a saved EPG on the next launch and keeps the playlist', async () => 
   }
 });
 
-test('rejects a playlist that is not m3u or m3u8 and leaves the saved EPG', async () => {
+test('rejects a non-HTTP playlist URL and leaves the saved EPG', async () => {
   await AsyncStorage.setItem(
     SOURCES_STORAGE_KEY,
     JSON.stringify({
@@ -889,9 +897,11 @@ test('rejects a playlist that is not m3u or m3u8 and leaves the saved EPG', asyn
       renderer = ReactTestRenderer.create(<App />);
     });
     await flush();
-    const playlist = renderer!.root.findByProps({ placeholder: 'M3U / M3U8' });
+    const playlist = renderer!.root.findByProps({
+      placeholder: 'HTTP playlist',
+    });
     await ReactTestRenderer.act(() => {
-      playlist.props.onChangeText('https://example.test/channels.txt');
+      playlist.props.onChangeText('ftp://example.test/channels.txt');
     });
     const load = renderer!.root.findByProps({
       accessibilityLabel: 'Load guide',

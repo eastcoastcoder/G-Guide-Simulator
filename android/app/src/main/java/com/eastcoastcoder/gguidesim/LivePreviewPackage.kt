@@ -9,7 +9,10 @@ class LivePreviewPackage : ReactPackage {
   override fun createNativeModules(
     reactContext: ReactApplicationContext,
   ): MutableList<NativeModule> =
-    mutableListOf(LivePreviewModule(reactContext))
+    mutableListOf(
+      LivePreviewModule(reactContext),
+      SetupServerModule(reactContext),
+    )
 
   override fun createViewManagers(
     reactContext: ReactApplicationContext,
