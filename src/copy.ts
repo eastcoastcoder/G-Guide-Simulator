@@ -125,6 +125,12 @@ export function copy(language: UiLanguage) {
       : '設定を保存できませんでした。',
     epgLabel: 'EPG',
     playlistLabel: 'IPTV',
+    setupPageLabel: english
+      ? 'Set up from a phone'
+      : 'スマートフォンから設定',
+    setupPageHint: english
+      ? 'Open this LAN address on a phone'
+      : 'スマートフォンでこの LAN アドレスを開いてください',
     save: english ? 'Save' : '保存',
     languageControl: english ? '日本語' : 'EN',
     languageControlAccessibility: 'Language',

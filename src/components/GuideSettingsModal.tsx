@@ -13,6 +13,7 @@ import {chrome} from '../theme';
 import {copy, type UiLanguage} from '../copy';
 import GuideText from './GuideText';
 import type {PlaybackSource} from '../sources';
+import {createQrMatrix} from '../qrCode';
 
 interface GuideSettingsModalProps {
   visible: boolean;
@@ -22,6 +23,7 @@ interface GuideSettingsModalProps {
   playbackSource: PlaybackSource;
   url: string;
   playlistUrl: string;
+  setupUrl: string | null;
   loading: boolean;
   urlRef: React.RefObject<TextInputInstance | null>;
   onRequestClose: () => void;
@@ -31,6 +33,8 @@ interface GuideSettingsModalProps {
   onTogglePlaybackSource: () => void;
   onUrlChange: (value: string) => void;
   onPlaylistUrlChange: (value: string) => void;
+  onPlaylistUrlSubmit: () => void;
+  onPlaylistUrlEditingEnd: () => void;
   onLoad: () => void;
   onToggleLanguage: () => void;
   renderFocusCursor: ReactNode;
@@ -44,6 +48,7 @@ export default function GuideSettingsModal({
   playbackSource,
   url,
   playlistUrl,
+  setupUrl,
   loading,
   urlRef,
   onRequestClose,
@@ -53,6 +58,8 @@ export default function GuideSettingsModal({
   onTogglePlaybackSource,
   onUrlChange,
   onPlaylistUrlChange,
+  onPlaylistUrlSubmit,
+  onPlaylistUrlEditingEnd,
   onLoad,
   onToggleLanguage,
   renderFocusCursor,
@@ -142,6 +149,23 @@ export default function GuideSettingsModal({
               </GuideText>
             </Pressable>
             <GuideText style={styles.fieldLabel}>
+              {copy(language).playlistLabel}
+            </GuideText>
+            <TextInput
+              value={playlistUrl}
+              onChangeText={onPlaylistUrlChange}
+              onSubmitEditing={onPlaylistUrlSubmit}
+              onEndEditing={onPlaylistUrlEditingEnd}
+              placeholder="HTTP playlist"
+              placeholderTextColor="#8d8d8d"
+              autoCapitalize="none"
+              autoCorrect={false}
+              inputMode="url"
+              returnKeyType="go"
+              accessibilityLabel={copy(language).playlistAccessibility}
+              style={styles.input}
+            />
+            <GuideText style={styles.fieldLabel}>
               {copy(language).epgLabel}
             </GuideText>
             <TextInput
@@ -157,22 +181,38 @@ export default function GuideSettingsModal({
               returnKeyType="go"
               style={styles.input}
             />
-            <GuideText style={styles.fieldLabel}>
-              {copy(language).playlistLabel}
-            </GuideText>
-            <TextInput
-              value={playlistUrl}
-              onChangeText={onPlaylistUrlChange}
-              onSubmitEditing={onLoad}
-              placeholder="M3U / M3U8"
-              placeholderTextColor="#8d8d8d"
-              autoCapitalize="none"
-              autoCorrect={false}
-              inputMode="url"
-              returnKeyType="go"
-              accessibilityLabel={copy(language).playlistAccessibility}
-              style={styles.input}
-            />
+            {setupUrl !== null ? (
+              <View style={styles.setupBlock}>
+                <View style={styles.setupCopy}>
+                  <GuideText style={styles.fieldLabel}>
+                    {copy(language).setupPageLabel}
+                  </GuideText>
+                  <GuideText selectable style={styles.setupUrl}>
+                    {setupUrl}
+                  </GuideText>
+                  <GuideText style={styles.settingHint}>
+                    {copy(language).setupPageHint}
+                  </GuideText>
+                </View>
+                {createQrMatrix(setupUrl) !== null ? (
+                  <View style={styles.qrFrame}>
+                    {createQrMatrix(setupUrl)?.map((row, rowIndex) => (
+                      <View key={rowIndex} style={styles.qrRow}>
+                        {row.map((dark, columnIndex) => (
+                          <View
+                            key={columnIndex}
+                            style={[
+                              styles.qrCell,
+                              dark && styles.qrCellDark,
+                            ]}
+                          />
+                        ))}
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
             <View style={styles.actions}>
               <Pressable
                 accessibilityLabel={copy(language).languageControlAccessibility}
@@ -236,26 +276,27 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 32,
+    padding: 12,
     backgroundColor: 'rgba(0, 0, 0, 0.72)',
   },
   dialog: {
     width: '100%',
     maxWidth: 640,
-    padding: 24,
+    maxHeight: '98%',
+    padding: 16,
     backgroundColor: '#222222',
     borderWidth: 1,
     borderColor: '#777777',
   },
   title: {
     color: '#ffffff',
-    fontSize: 24,
+    fontSize: 20,
     fontWeight: '800',
-    marginBottom: 16,
+    marginBottom: 8,
   },
   setting: {
-    minHeight: 56,
-    marginBottom: 14,
+    minHeight: 44,
+    marginBottom: 8,
     paddingHorizontal: 10,
     flexDirection: 'row',
     alignItems: 'center',
@@ -290,14 +331,47 @@ const styles = StyleSheet.create({
   },
   input: {
     width: '100%',
-    height: 42,
-    marginTop: 6,
-    marginBottom: 14,
+    height: 36,
+    marginTop: 4,
+    marginBottom: 8,
     paddingHorizontal: 12,
     borderRadius: 2,
     backgroundColor: chrome.field,
     color: '#ffffff',
     fontSize: 16,
+  },
+  setupBlock: {
+    minHeight: 82,
+    marginBottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  setupCopy: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  setupUrl: {
+    marginTop: 4,
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  qrFrame: {
+    alignSelf: 'center',
+    marginLeft: 8,
+    padding: 12,
+    backgroundColor: '#ffffff',
+  },
+  qrRow: {
+    flexDirection: 'row',
+  },
+  qrCell: {
+    width: 3,
+    height: 3,
+    backgroundColor: '#ffffff',
+  },
+  qrCellDark: {
+    backgroundColor: '#000000',
   },
   actions: {
     flexDirection: 'row',
