@@ -76,6 +76,10 @@ A focused XMLTV test:
 npm test -- __tests__/xmltv.test.ts --runInBand
 ```
 
+## Release APK
+
+Actions → **Build Android release APK** → **Run workflow** produces the `g-guide-simulator-1.0` artifact. The APK has `versionName` 1.0 and `versionCode` 1. It is signed with the debug keystore already in the repository. The CI build is ARM only: `arm64-v8a` and `armeabi-v7a`.
+
 ## Typography
 
 Guide text uses the committed DotGothic16 face at `android/app/src/main/assets/fonts/dotgothic16.ttf`. The SIL Open Font License is at `android/app/src/main/assets/fonts/LICENSE-dotgothic16.txt`. The face is registered as `DotGothic16`, and `GuideText` sets that family so measurement and drawing use the same face. Rasterization turns off antialiasing and bitmap filtering for this face. Guide sizes stay the same. The native playback banner uses the same font file.
