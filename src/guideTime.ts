@@ -1,10 +1,10 @@
 import {DAY_MS} from './theme';
 import type {UiLanguage} from './copy';
 
-/** Japan Standard Time. KonomiTV shows the guide on this clock. */
+/** Japan Standard Time. The guide uses this clock. */
 export const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
-/** Broadcast days start at 04:00 JST, matching KonomiTV. */
+/** Broadcast days start at 04:00 JST. */
 export const BROADCAST_DAY_START_HOUR = 4;
 
 export interface JstParts {

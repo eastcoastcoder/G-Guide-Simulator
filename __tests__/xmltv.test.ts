@@ -64,7 +64,7 @@ const FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
 describe('parseXmltv', () => {
   const guide = parseXmltv(FIXTURE);
 
-  test('prefers Japanese titles and classifies channel ids like KonomiTV', () => {
+  test('prefers Japanese titles and classifies channel ids', () => {
     expect(guide.channels.map(channel => [channel.id, channel.type, channel.number, channel.name])).toEqual([
       ['xmltv:gd011', 'GR', '1', 'ＮＨＫ総合'],
       ['xmltv:bs01', 'BS4K', '1', 'BS4K'],
@@ -148,7 +148,7 @@ describe('parseXmltv', () => {
 });
 
 describe('classifyChannel', () => {
-  test('matches KonomiTV prefixes', () => {
+  test('matches channel id prefixes', () => {
     expect(classifyChannel('gd011')).toBe('GR');
     expect(classifyChannel('gx001')).toBe('GR');
     expect(classifyChannel('tokyo_mx2')).toBe('GR');

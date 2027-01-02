@@ -1,7 +1,7 @@
 /**
  * Density targets from the terrestrial G-Guide grid:
  * about eleven channel columns and eight hours on a 1080p television.
- * Genre colors stay on the KonomiTV map.
+ * Genre colors use the built-in category map.
  */
 
 export const TARGET_VISIBLE_CHANNELS = 11;
@@ -109,7 +109,7 @@ export const GENRE_HIGHLIGHT_COLORS: Record<
   Brown: {highlight: '#a3421f', background: '#fff2eb'},
 };
 
-/** Same default genre map as KonomiTV settings. */
+/** Default genre colors for programme categories. */
 export const GENRE_COLOR_MAP: Record<string, GenreColorName> = {
   News: 'White',
   'News/Current affairs': 'White',

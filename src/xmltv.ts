@@ -2,8 +2,7 @@ import {XMLParser} from 'fast-xml-parser';
 import {copy, type UiLanguage} from './copy';
 
 /**
- * XMLTV reader aligned with KonomiTV's XmltvEpg parser:
- * channel id prefixes, XMLTV timestamps, and ja/en display text.
+ * XMLTV reader for channel id prefixes, XMLTV timestamps, and ja/en display text.
  */
 
 export type ChannelType = 'GR' | 'BS' | 'CS' | 'SKY' | 'BS4K';
@@ -340,7 +339,7 @@ export async function parseXmltvForLanguage(
 }
 
 /**
- * XMLTV channel id prefixes used by KonomiTV.
+ * XMLTV channel id prefixes for terrestrial, BS, CS, and SKY groups.
  * Ids that do not match a known prefix are grouped as SKY.
  */
 export function classifyChannel(channelId: string): ChannelType {

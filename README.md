@@ -1,77 +1,81 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# G-Guide Simulator
 
-# Getting Started
+Android TV program guide for a 1080p display. It loads an XMLTV listing, lays stations across and hours down in Japan Standard Time, and plays the selected channel from an IPTV playlist.
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+![Terrestrial guide on Android TV, with a live corner preview and the Hakone Ekiden cell selected](docs/screenshots/terrestrial-guide.png)
 
-## Step 1: Start Metro
+English UI on the Google TV emulator. The corner window is the in-app IPTV player. The hand is the optional Wii-style focus cursor.
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+## What it does
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+- Dense grid aimed at about 11 channel columns and 8 visible hours. Broadcast days start at 04:00 JST.
+- Channel groups: Terrestrial, BS, CS, SKY, and BS4K. Genre colors come from the built-in category map.
+- Header with the G-GUIDE wordmark, the active guide title, day tabs, a selected-programme banner, and a corner live preview.
+- Japanese interface by default, with an English switch. English mode can translate Japanese EPG text and shows that status in a short toast.
+- Settings for the XMLTV address, an M3U or M3U8 playlist, the playback source, the live preview, and the focus cursor. Submenu opens settings. An empty guide also opens settings.
+- IPTV in the in-app Media3 player is the default playback source. TVirl through Android Live Channels remains available as the other playback setting.
+- Select on the current programme marks it, then opens full-screen playback. Channel Up and Channel Down step channels while that view is open. Select there shows or hides the airing-info panel. Back closes that panel first, then returns to the guide and keeps the corner preview.
+- A failed IPTV stream shows a notice on the guide and on the player: renew the playlist, the link did not respond, or playback failed. Notices do not include playlist or stream addresses.
+- The XMLTV address, playlist, language, playback source, and the last fetched guide are restored on the next launch.
+
+## Remote
+
+| Key     | Action                                     |
+| ------- | ------------------------------------------ |
+| Blue    | Previous broadcast day                     |
+| Red     | Next broadcast day                         |
+| Green   | Jump to the current guide                  |
+| Yellow  | Next channel group                         |
+| Submenu | Settings                                   |
+| Back    | Close the open panel, then leave full view |
+
+## Requirements
+
+- Node.js 20 or newer
+- Android SDK with an Android TV emulator or device. `minSdkVersion` is 24 and `targetSdkVersion` is 36.
+- JDK 17 for Gradle. A newer default JDK fails the Android build with an unsupported class-file version.
+
+## Run
+
+Install dependencies, start Metro, then build the TV app:
 
 ```sh
-# Using npm
+npm install
 npm start
-
-# OR using Yarn
-yarn start
 ```
 
-## Step 2: Build and run your app
-
-This project is an Android TV app. With Metro running, open a new terminal window from the project root and build it:
+In a second terminal:
 
 ```sh
-# Using npm
 npm run android
-
-# OR using Yarn
-yarn android
 ```
 
-If everything is set up correctly, you should see the app on an Android TV emulator or a connected device.
+Point Gradle at JDK 17 before a manual Android build. On Homebrew that is:
 
-You can also build it from Android Studio.
+```sh
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+```
 
-## Android TV EPG typography
+If more than one device is attached, bind Metro to the TV emulator:
 
-The Android TV guide uses the committed DotGothic16 face at
-`android/app/src/main/assets/fonts/dotgothic16.ttf`, with the upstream SIL Open Font License at
-`android/app/src/main/assets/fonts/LICENSE-dotgothic16.txt`. The face is registered as
-`DotGothic16` in `MainApplication`, and `GuideText` sets that family so React Native measures
-and draws the same pixel-style face. Guide sizes remain unchanged. The native playback banner
-uses the same font asset directly.
+```sh
+adb -s emulator-5554 reverse tcp:8081 tcp:8081
+```
 
-## Step 3: Modify your app
+## Checks
 
-Now that you have successfully run the app, let's make changes!
+```sh
+npm test -- --runInBand
+npm run lint
+npx tsc --noEmit
+```
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+A focused XMLTV test:
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+```sh
+npm test -- __tests__/xmltv.test.ts --runInBand
+```
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
+## Typography
 
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+Guide text uses the committed DotGothic16 face at `android/app/src/main/assets/fonts/dotgothic16.ttf`. The SIL Open Font License is at `android/app/src/main/assets/fonts/LICENSE-dotgothic16.txt`. The face is registered as `DotGothic16`, and `GuideText` sets that family so measurement and drawing use the same face. Rasterization turns off antialiasing and bitmap filtering for this face. Guide sizes stay the same. The native playback banner uses the same font file.

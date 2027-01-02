@@ -3,7 +3,7 @@
 ## Project summary
 
 G-Guide is a React Native application for Android television (TV).
-Its 1080p-style, D-Guide-like electronic program grid fetches KonomiTV-compatible XMLTV (the XML-based television listing format).
+Its 1080p-style, D-Guide-like electronic program grid fetches XMLTV (the XML-based television listing format).
 It organizes channels and programmes in Japan Standard Time (JST).
 The default playback source is the IPTV playlist through the in-app Media3 player.
 TVirl `TvView` remains available as the Live Channels playback setting.
@@ -64,7 +64,7 @@ Do not ask for a commit when the turn only answered a question, explored the rep
 ## Android TV assets
 
 The bitmap-text renderer uses the committed DotGothic16 face at `android/app/src/main/assets/fonts/dotgothic16.ttf`.
-The face has pixel-style glyphs; guide sizes remain unchanged.
+The face uses the existing dot-style rasterization path; guide sizes remain unchanged.
 
 ## Examples
 

@@ -236,12 +236,6 @@ test('ignores an EPG mismatch cache and shows loading while fetch is pending', a
         node => node.props.children === '番組表を読み込んでいます。',
       ).length,
     ).toBeGreaterThan(0);
-    expect(
-      renderer!.root.findAll(
-        node => typeof node.props.children === 'string' &&
-          node.props.children.includes('KonomiTV'),
-      ).length,
-    ).toBe(0);
   } finally {
     await ReactTestRenderer.act(() => {
       renderer!.unmount();
