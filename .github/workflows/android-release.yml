@@ -65,7 +65,7 @@ jobs:
         shell: bash
         run: |
           branch="${GITHUB_REF_NAME}"
-          base_tag="$(git tag --merged HEAD --sort=-v:refname | grep '^v[0-9]' | head -n1)"
+          base_tag="$(git tag --merged HEAD --sort=-v:refname | awk '/^v[0-9]/ && !found { tag=$0; found=1 } END { if (found) print tag }')"
           if [[ -n "$base_tag" ]]; then
             stable="${base_tag#v}"
           else
@@ -73,7 +73,7 @@ jobs:
           fi
 
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$branch" == "develop" ]] || [[ "$branch" == "develop" ]]; then
-            existing="$(git tag --points-at HEAD | grep -E "^v[0-9]+\.[0-9]+\.[0-9]+-develop\." | sort -V | tail -n1)"
+            existing="$(git tag --points-at HEAD | awk '/^v[0-9]+\.[0-9]+\.[0-9]+-develop\./ { print }' | sort -V | tail -n1)"
             if [[ -n "$existing" ]]; then
               version="${existing#v}"
               tag="$existing"
@@ -85,7 +85,7 @@ jobs:
             fi
             prerelease="true"
           else
-            existing="$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)"
+            existing="$(git tag --points-at HEAD | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ { print }' | sort -V | tail -n1)"
             if [[ -n "$existing" ]]; then
               version="${existing#v}"
               tag="$existing"
