@@ -65,12 +65,23 @@ jobs:
         shell: bash
         run: |
           branch="${GITHUB_REF_NAME}"
-          base_tag="$(git tag --merged HEAD --sort=-v:refname | awk '/^v[0-9]/ && !found { tag=$0; found=1 } END { if (found) print tag }')"
+          # Stable tags only. A develop prerelease sorts above its stable base
+          # and is not major.minor.patch, so it cannot be incremented.
+          base_tag="$(git tag --merged HEAD --sort=-v:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { tag=$0; found=1 } END { if (found) print tag }')"
           if [[ -n "$base_tag" ]]; then
             stable="${base_tag#v}"
           else
             stable="1.0.0"
           fi
+
+          increment_patch() {
+            local stable_version="$1"
+            if [[ ! "$stable_version" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+              echo "Stable base must be major.minor.patch, got: ${stable_version}" >&2
+              exit 1
+            fi
+            echo "${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
+          }
 
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$branch" == "develop" ]] || [[ "$branch" == "develop" ]]; then
             existing="$(git tag --points-at HEAD | awk '/^v[0-9]+\.[0-9]+\.[0-9]+-develop\./ { print }' | sort -V | tail -n1)"
@@ -78,9 +89,7 @@ jobs:
               version="${existing#v}"
               tag="$existing"
             else
-              IFS='.' read -r major minor patch <<<"$stable"
-              patch=$((patch + 1))
-              version="${major}.${minor}.${patch}-develop.${GITHUB_SHA::7}.${GITHUB_RUN_NUMBER}"
+              version="$(increment_patch "$stable")-develop.${GITHUB_SHA::7}.${GITHUB_RUN_NUMBER}"
               tag="v${version}"
             fi
             prerelease="true"
@@ -90,15 +99,17 @@ jobs:
               version="${existing#v}"
               tag="$existing"
             else
-              IFS='.' read -r major minor patch <<<"$stable"
-              patch=$((patch + 1))
-              version="${major}.${minor}.${patch}"
+              version="$(increment_patch "$stable")"
               tag="v${version}"
             fi
             prerelease="false"
           fi
 
           version_code="$(git rev-list --count HEAD)"
+          if [[ -z "$version" || -z "$tag" || ! "$version_code" =~ ^[0-9]+$ ]]; then
+            echo "Failed to calculate the APK version" >&2
+            exit 1
+          fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
           echo "version_code=$version_code" >>"$GITHUB_OUTPUT"
