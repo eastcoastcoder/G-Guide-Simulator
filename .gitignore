@@ -72,3 +72,5 @@ yarn-error.log
 
 reference/
 android/app/src/main/assets/fonts/*
+!android/app/src/main/assets/fonts/dotgothic16.ttf
+!android/app/src/main/assets/fonts/LICENSE-dotgothic16.txt

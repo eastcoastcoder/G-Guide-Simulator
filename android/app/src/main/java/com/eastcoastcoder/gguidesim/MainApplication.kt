@@ -29,13 +29,12 @@ class MainApplication : Application(), ReactApplication {
     try {
       val typeface =
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Typeface.Builder(assets, "fonts/MS-Gothic.ttc")
-                .setTtcIndex(0)
+            Typeface.Builder(assets, "fonts/dotgothic16.ttf")
                 .build()
           } else {
-            Typeface.createFromAsset(assets, "fonts/MS-Gothic.ttc")
+            Typeface.createFromAsset(assets, "fonts/dotgothic16.ttf")
           }
-      ReactFontManager.getInstance().addCustomFont("MSGothic", typeface)
+      ReactFontManager.getInstance().addCustomFont("DotGothic16", typeface)
     } catch (_: Throwable) {
       // Keep the system font fallback if the licensed asset is unavailable.
     }
