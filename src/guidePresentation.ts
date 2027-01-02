@@ -30,7 +30,7 @@ export function channelLabels(channel: GuideChannel): {
   const tail = raw.match(/(\d+)$/);
   if (tail && tail[1].length >= 3) {
     const service = tail[1].slice(-3);
-    const remoteDigit = service.startsWith('0') ? service[1] : service[0];
+    const remoteDigit = service.replace(/^0+/, '')[0] ?? '0';
     return {remote: String(Number(remoteDigit)), service};
   }
   if (tail) {

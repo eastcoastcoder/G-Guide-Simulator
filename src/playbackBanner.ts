@@ -9,6 +9,7 @@ export interface PlaybackBannerModel {
   remoteNumber: string;
   showRemote: boolean;
   title: string;
+  nextTitle: string;
   elapsed: string;
   remaining: string;
   clock: string;
@@ -43,13 +44,18 @@ export function playbackBannerModel(
   const index = guideChannels.findIndex(candidate => candidate.id === channel.id);
   const channelIndex = index >= 0 ? index : 0;
   const name = channel.name.trim();
+  const nextProgram =
+    program === null
+      ? undefined
+      : channel.programs.find(candidate => candidate.startMs >= program.endMs);
 
   return {
     serviceLabel: strings.serviceLabels[channel.type],
     serviceNumber: labels.service,
     remoteNumber: labels.remote,
-    showRemote: channel.type === 'GR',
+    showRemote: labels.remote !== '',
     title: program?.title.trim() || name,
+    nextTitle: nextProgram?.title.trim() ?? '',
     elapsed: program ? formatDuration(now - program.startMs) : '',
     remaining: program ? formatDuration(program.endMs - now) : '',
     clock: formatClockHM(now),

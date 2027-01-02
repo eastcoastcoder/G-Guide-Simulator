@@ -34,7 +34,7 @@ test('formats terrestrial service and remote numbers', () => {
   });
 });
 
-test('formats BS service numbers without a remote key', () => {
+test('formats BS service and remote numbers', () => {
   const model = playbackBannerModel(
     channel({id: 'xmltv:bs244', name: 'BS 244', type: 'BS'}),
     null,
@@ -44,20 +44,40 @@ test('formats BS service numbers without a remote key', () => {
   expect(model).toMatchObject({
     serviceLabel: 'BS',
     serviceNumber: '244',
-    showRemote: false,
+    remoteNumber: '2',
+    showRemote: true,
+  });
+});
+
+test('formats service and remote numbers for a BS channel', () => {
+  const model = playbackBannerModel(
+    channel({id: 'xmltv:bs002', name: 'BS 2', type: 'BS'}),
+    null,
+    Date.now(),
+    'Japanese',
+  );
+  expect(model).toMatchObject({
+    serviceLabel: 'BS',
+    serviceNumber: '002',
+    remoteNumber: '2',
+    showRemote: true,
   });
 });
 
 test('formats elapsed and remaining durations', () => {
   const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+  const current = program(now - 18 * 60_000, now + 58 * 60_000);
+  const next = program(now + 58 * 60_000, now + 148 * 60_000, 'Next Programme');
   const model = playbackBannerModel(
-    channel(),
-    program(now - 18 * 60_000, now + 58 * 60_000),
+    channel({programs: [current, next]}),
+    current,
     now,
     'Japanese',
   );
   expect(model.elapsed).toBe('0:18');
   expect(model.remaining).toBe('0:58');
+  expect(model.title).toBe('Test Programme');
+  expect(model.nextTitle).toBe('Next Programme');
 
   const start = now;
   const atStart = playbackBannerModel(
@@ -82,6 +102,7 @@ test('uses channel title and blank times without a programme', () => {
     'Japanese',
   );
   expect(model.title).toBe('NHK総合');
+  expect(model.nextTitle).toBe('');
   expect(model.elapsed).toBe('');
   expect(model.remaining).toBe('');
 });
