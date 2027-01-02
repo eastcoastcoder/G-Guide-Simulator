@@ -175,12 +175,20 @@ export function parsePlaylistEpgUrl(m3u: string): string | null {
     return null;
   }
   const attributes = playlistAttributes(firstLine);
-  const detected =
-    attributes['url-tvg'] ||
-    attributes['x-tvg-url'] ||
-    attributes['tvg-url'] ||
-    '';
-  return detected !== '' ? detected : null;
+  for (const attribute of ['url-tvg', 'x-tvg-url', 'tvg-url']) {
+    const value = attributes[attribute];
+    if (typeof value !== 'string' || value === '') {
+      continue;
+    }
+    const url = value
+      .split(',')
+      .map(part => part.trim())
+      .find(part => /^https?:\/\//i.test(part));
+    if (url !== undefined) {
+      return url;
+    }
+  }
+  return null;
 }
 
 export function matchLiveChannel(

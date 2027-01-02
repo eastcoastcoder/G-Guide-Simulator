@@ -73,11 +73,15 @@ import type { LivePreviewStatus } from './liveChannels';
 import {
   matchLiveChannel,
   matchPlaylistStream,
-  parsePlaylistEpgUrl,
   parsePlaylistIdentities,
   type LiveChannelRef,
   type PlaylistIdentity,
 } from './liveMatch';
+import {
+  detectSetupPlaylist,
+  getSetupServerUrl,
+  subscribeSetupServerSave,
+} from './setupServer';
 import GuideGrid from './components/GuideGrid';
 import Text from './components/GuideText';
 import ProgramBanner from './components/ProgramBanner';
@@ -234,6 +238,7 @@ export default function GuideScreen() {
   const windowDimensions = useWindowDimensions();
   const [url, setUrl] = useState('');
   const [playlistUrl, setPlaylistUrl] = useState('');
+  const [setupUrl, setSetupUrl] = useState<string | null>(null);
   const [language, setLanguage] = useState<UiLanguage>('Japanese');
   const [guide, setGuide] = useState<XmltvGuide | null>(null);
   const [channelType, setChannelType] = useState<ChannelType | null>(null);
@@ -925,29 +930,6 @@ export default function GuideScreen() {
         }
         setPlaylistFault(null);
         setPlaylistIdentities(parsePlaylistIdentities(text));
-        const detectedEpgUrl = parsePlaylistEpgUrl(text);
-        if (detectedEpgUrl !== null && url.trim() === '' && !urlDirty.current) {
-          urlDirty.current = true;
-          setUrl(detectedEpgUrl);
-          saveSources({
-            epgUrl: detectedEpgUrl,
-            playlistUrl: playlistUrl.trim(),
-            language,
-          }).catch(() => undefined);
-          runGuideLoadRef
-            .current(detectedEpgUrl, language)
-            .then(loaded => {
-              if (loaded) {
-                setSettingsVisible(false);
-              }
-            })
-            .catch(() => {
-              if (!cancelled) {
-                setInitialLoadSettled(true);
-                setBootLoading(false);
-              }
-            });
-        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -1379,6 +1361,16 @@ export default function GuideScreen() {
     }
   }
 
+  async function detectPlaylistEpg(): Promise<void> {
+    if (url.trim() !== '' || urlDirty.current) {
+      return;
+    }
+    const detected = await detectSetupPlaylist(playlistUrl.trim());
+    if (detected !== null && url.trim() === '' && !urlDirty.current) {
+      setUrl(detected);
+    }
+  }
+
   async function loadGuide(): Promise<boolean> {
     urlDirty.current = true;
     playlistDirty.current = true;
@@ -1467,6 +1459,29 @@ export default function GuideScreen() {
 
   const runGuideLoadRef = useRef(runGuideLoad);
   runGuideLoadRef.current = runGuideLoad;
+
+  useEffect(() => {
+    getSetupServerUrl().then(setSetupUrl).catch(() => setSetupUrl(null));
+    const subscription = subscribeSetupServerSave(save => {
+      urlDirty.current = true;
+      playlistDirty.current = true;
+      setUrl(save.epgUrl);
+      setPlaylistUrl(save.playlistUrl);
+      Promise.resolve(saveSources({
+        epgUrl: save.epgUrl,
+        playlistUrl: save.playlistUrl,
+        language,
+      })).catch(() => undefined).then(() =>
+        runGuideLoadRef.current(save.epgUrl, language),
+      ).then(loaded => {
+        if (loaded) {
+          setSettingsVisible(false);
+        }
+      })
+        .catch(() => undefined);
+    });
+    return () => subscription?.remove();
+  }, [language]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2265,6 +2280,7 @@ export default function GuideScreen() {
         playbackSource={playbackSource}
         url={url}
         playlistUrl={playlistUrl}
+        setupUrl={setupUrl}
         loading={loading}
         urlRef={urlRef}
         onRequestClose={() => {
@@ -2291,6 +2307,12 @@ export default function GuideScreen() {
         onPlaylistUrlChange={value => {
           playlistDirty.current = true;
           setPlaylistUrl(value);
+        }}
+        onPlaylistUrlSubmit={() => {
+          detectPlaylistEpg().catch(() => undefined);
+        }}
+        onPlaylistUrlEditingEnd={() => {
+          detectPlaylistEpg().catch(() => undefined);
         }}
         onLoad={() => {
           loadGuide().catch(() => undefined);
