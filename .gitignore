@@ -70,6 +70,8 @@ yarn-error.log
 !.yarn/sdks
 !.yarn/versions
 
+.grok/HANDOFF.md
+
 reference/
 android/app/src/main/assets/fonts/*
 !android/app/src/main/assets/fonts/dotgothic16.ttf

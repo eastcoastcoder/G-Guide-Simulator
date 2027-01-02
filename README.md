@@ -78,7 +78,7 @@ npm test -- __tests__/xmltv.test.ts --runInBand
 
 ## Release APK
 
-Actions → **Build Android release APK** → **Run workflow** produces the `g-guide-simulator-1.0` artifact. The APK has `versionName` 1.0 and `versionCode` 1. It is signed with the debug keystore already in the repository. The CI build is ARM only: `arm64-v8a` and `armeabi-v7a`.
+Pushes to `main` automatically build and publish a stable APK release. Pushes to `develop` build and publish a GitHub prerelease. Versions and release tags are generated automatically, with no manual Gradle or package-version edits. APKs are signed with the debug keystore already in the repository and built for ARM only: `arm64-v8a` and `armeabi-v7a`.
 
 ## Typography
 
