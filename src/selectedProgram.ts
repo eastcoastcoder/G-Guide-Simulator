@@ -9,6 +9,18 @@ export interface AiringColumn {
   programs: readonly AiringProgram[];
 }
 
+export function airingColumns(
+  source: readonly {
+    channel: { id: string };
+    programs: readonly { program: AiringProgram }[];
+  }[],
+): AiringColumn[] {
+  return source.map(column => ({
+    channelId: column.channel.id,
+    programs: column.programs.map(item => item.program),
+  }));
+}
+
 /** Programme the corner preview is showing for the selected channel. */
 export function previewProgramId(
   columns: readonly AiringColumn[],
