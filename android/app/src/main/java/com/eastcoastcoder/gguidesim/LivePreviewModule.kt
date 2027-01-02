@@ -441,11 +441,6 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
       val green = Color.parseColor("#3DDC6A")
       val remoteBlue = Color.parseColor("#2F6BFF")
 
-      val upper = LinearLayout(reactContext).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.END or Gravity.CENTER_VERTICAL
-      }
-
       val bar = LinearLayout(reactContext).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -459,54 +454,97 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
 
       val times = LinearLayout(reactContext).apply {
         orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
+        gravity = Gravity.CENTER_VERTICAL
         layoutParams = LinearLayout.LayoutParams(dp(64), dp(52))
       }
       times.addView(textView(payload.getString("elapsed") ?: "", 18f, white, typeface).apply {
         gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT,
+          dp(26),
+        )
       })
       times.addView(textView(payload.getString("remaining") ?: "", 18f, white, typeface).apply {
         gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT,
+          dp(26),
+        )
       })
       bar.addView(times)
 
-      val title = textView(payload.getString("title") ?: "", 24f, white, typeface).apply {
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-        layoutParams = LinearLayout.LayoutParams(dp(450), dp(52))
+      val titles = LinearLayout(reactContext).apply {
+        orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(dp(450), dp(52))
       }
-      bar.addView(title)
+      for (titleText in listOf(
+        payload.getString("title") ?: "",
+        payload.getString("nextTitle") ?: "",
+      )) {
+        titles.addView(textView(titleText, 18f, white, typeface).apply {
+          maxLines = 1
+          ellipsize = TextUtils.TruncateAt.END
+          gravity = Gravity.CENTER_VERTICAL
+          layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(26),
+          )
+        })
+      }
+      bar.addView(titles)
 
       val service = LinearLayout(reactContext).apply {
         orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        layoutParams = LinearLayout.LayoutParams(dp(82), dp(52))
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(dp(108), dp(52))
       }
-      service.addView(textView(payload.getString("serviceLabel") ?: "", 17f, green, typeface).apply {
+      val identifiers = LinearLayout(reactContext).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT,
+          dp(26),
+        )
+      }
+      identifiers.addView(textView(
+        payload.getString("serviceLabel") ?: "",
+        17f,
+        green,
+        typeface,
+      ).apply {
         gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(0, dp(26), 1f)
       })
-      service.addView(textView(payload.getString("serviceNumber") ?: "", 22f, white, typeface).apply {
+      identifiers.addView(textView(
+        payload.getString("serviceNumber") ?: "",
+        22f,
+        white,
+        typeface,
+      ).apply {
         gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(26))
       })
-      bar.addView(service)
-
+      service.addView(identifiers)
       if (payload.getBoolean("showRemote")) {
-        val remote = textView(payload.getString("remoteNumber") ?: "", 20f, white, typeface).apply {
+        service.addView(textView(
+          payload.getString("remoteNumber") ?: "",
+          14f,
+          white,
+          typeface,
+        ).apply {
           gravity = Gravity.CENTER
           setBackgroundColor(remoteBlue)
-          layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply {
-            marginStart = dp(6)
-          }
-        }
-        bar.addView(remote)
+          layoutParams = LinearLayout.LayoutParams(dp(64), dp(22))
+        })
       }
-      upper.addView(bar)
+      bar.addView(service)
 
       val logoContainer = FrameLayout(reactContext).apply {
-        layoutParams = LinearLayout.LayoutParams(dp(72), dp(40)).apply {
-          marginStart = dp(8)
-        }
+        layoutParams = FrameLayout.LayoutParams(
+          FrameLayout.LayoutParams.MATCH_PARENT,
+          dp(32),
+        )
       }
       val logoImage = ImageView(reactContext).apply {
         scaleType = ImageView.ScaleType.FIT_CENTER
@@ -536,23 +574,29 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
         monogram,
         payload.getString("logoUrl"),
       )
-      upper.addView(logoContainer)
 
-      val clock = textView(payload.getString("clock") ?: "", 20f, white, typeface).apply {
+      val brand = LinearLayout(reactContext).apply {
+        orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        layoutParams = LinearLayout.LayoutParams(dp(72), dp(40)).apply {
-          marginStart = dp(12)
+        layoutParams = LinearLayout.LayoutParams(dp(72), dp(52)).apply {
+          marginStart = dp(8)
         }
       }
-      upper.addView(clock)
+      brand.addView(logoContainer)
+      brand.addView(textView(payload.getString("clock") ?: "", 14f, white, typeface).apply {
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(
+          LinearLayout.LayoutParams.MATCH_PARENT,
+          dp(20),
+        )
+      })
+      bar.addView(brand)
 
-      banner.addView(upper, FrameLayout.LayoutParams(
+      banner.addView(bar, FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.WRAP_CONTENT,
-        dp(72),
+        dp(64),
       ).apply {
         gravity = Gravity.TOP or Gravity.END
-        topMargin = dp(24)
-        marginEnd = dp(28)
       })
 
       val lower = LinearLayout(reactContext).apply {
@@ -561,8 +605,6 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
         setPadding(dp(14), dp(8), dp(14), dp(8))
         layoutParams = FrameLayout.LayoutParams(dp(300), FrameLayout.LayoutParams.WRAP_CONTENT).apply {
           gravity = Gravity.BOTTOM or Gravity.END
-          bottomMargin = dp(36)
-          marginEnd = dp(28)
         }
       }
       for (row in listOf(

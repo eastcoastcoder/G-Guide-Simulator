@@ -39,6 +39,7 @@ export interface PlaybackBannerPayload {
   remoteNumber: string;
   showRemote: boolean;
   title: string;
+  nextTitle: string;
   elapsed: string;
   remaining: string;
   clock: string;
