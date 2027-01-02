@@ -51,6 +51,9 @@ For new bug fixes and features, base the work branch on `develop` and target the
 - Do not add third-party dependencies unless the issue records the need and the user has approved it.
 - Run relevant checks and verify the acceptance criteria.
 - Use targeted checks when adequate. Run broader checks when the issue or the change requires them.
+- Run `npm run lint` before calling any coding task done.
+- Fix lint errors introduced by the task before calling it complete.
+- Do not treat passing tests or type-checking as a replacement for linting.
 - Do not create a `.specs/` folder. If one is present, move anything still needed into the issue and delete the folder.
 
 ## Atomic commits
