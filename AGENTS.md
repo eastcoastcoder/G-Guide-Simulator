@@ -63,8 +63,8 @@ Do not ask for a commit when the turn only answered a question, explored the rep
 
 ## Android TV assets
 
-The bitmap-text renderer requires Microsoft (MS) Gothic at `android/app/src/main/assets/fonts/MS-Gothic.ttc`.
-This licensed font is excluded from source control. A build or Android device may show fallback behavior if it is missing.
+The bitmap-text renderer uses the committed DotGothic16 face at `android/app/src/main/assets/fonts/dotgothic16.ttf`.
+The face has pixel-style glyphs; guide sizes remain unchanged.
 
 ## Examples
 

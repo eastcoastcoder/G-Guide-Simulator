@@ -317,11 +317,10 @@ class LivePreviewModule(private val reactContext: ReactApplicationContext) :
   private fun bannerTypeface(): Typeface? =
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        Typeface.Builder(reactContext.assets, "fonts/MS-Gothic.ttc")
-          .setTtcIndex(0)
+        Typeface.Builder(reactContext.assets, "fonts/dotgothic16.ttf")
           .build()
       } else {
-        Typeface.createFromAsset(reactContext.assets, "fonts/MS-Gothic.ttc")
+        Typeface.createFromAsset(reactContext.assets, "fonts/dotgothic16.ttf")
       }
     } catch (_: Throwable) {
       null

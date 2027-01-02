@@ -36,13 +36,12 @@ You can also build it from Android Studio.
 
 ## Android TV EPG typography
 
-The Android text renderer uses a locally supplied `MS-Gothic.ttc` face with its embedded 1-bit
-bitmap strikes. Place the licensed TTC at
-`android/app/src/main/assets/fonts/MS-Gothic.ttc`; it is intentionally excluded from source
-control. The face is registered as `MSGothic` in `MainApplication`, and `GuideText` sets that
-family so React Native measures and draws the same face. The postinstall script applies the
-embedded-bitmap paint flags in the React Native text measure and draw path. The separate live
-preview and modal windows are not affected by an activity wrapper.
+The Android TV guide uses the committed DotGothic16 face at
+`android/app/src/main/assets/fonts/dotgothic16.ttf`, with the upstream SIL Open Font License at
+`android/app/src/main/assets/fonts/LICENSE-dotgothic16.txt`. The face is registered as
+`DotGothic16` in `MainApplication`, and `GuideText` sets that family so React Native measures
+and draws the same pixel-style face. Guide sizes remain unchanged. The native playback banner
+uses the same font asset directly.
 
 ## Step 3: Modify your app
 
