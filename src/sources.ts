@@ -2,6 +2,7 @@ import {
   createAsyncStorage,
   type AsyncStorage,
 } from '@react-native-async-storage/async-storage';
+import {setSetupServerSources} from './setupServer';
 
 /**
  * Addresses the guide keeps between launches.
@@ -38,6 +39,12 @@ export function playlistProblem(url: string): string | null {
   if (trimmed === '') {
     return null;
   }
+  if (/\/get\.php$/i.test(playlistPath(trimmed))) {
+    return 'playlist-extension';
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return null;
+  }
   if (/\.m3u8?$/i.test(playlistPath(trimmed))) {
     return null;
   }
@@ -48,14 +55,16 @@ export async function loadSources(): Promise<GuideSources> {
   try {
     const raw = await GUIDE_STORAGE.getItem(SOURCES_STORAGE_KEY);
     if (raw === null || raw === '') {
+      setSetupServerSources('', '');
       return EMPTY_SOURCES;
     }
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) {
+      setSetupServerSources('', '');
       return EMPTY_SOURCES;
     }
     const record = parsed as Record<string, unknown>;
-    return {
+    const sources: GuideSources = {
       epgUrl:
         typeof record.epgUrl === 'string' ? record.epgUrl.trim() : '',
       playlistUrl:
@@ -64,7 +73,10 @@ export async function loadSources(): Promise<GuideSources> {
           : '',
       language: record.language === 'English' ? 'English' : 'Japanese',
     };
+    setSetupServerSources(sources.playlistUrl, sources.epgUrl);
+    return sources;
   } catch {
+    setSetupServerSources('', '');
     return EMPTY_SOURCES;
   }
 }
@@ -77,6 +89,7 @@ export async function saveSources(sources: GuideSources): Promise<void> {
       sources.language === 'English' ? 'English' : 'Japanese',
   };
   await GUIDE_STORAGE.setItem(SOURCES_STORAGE_KEY, JSON.stringify(next));
+  setSetupServerSources(next.playlistUrl, next.epgUrl);
 }
 
 export async function loadFocusCursorEnabled(): Promise<boolean> {

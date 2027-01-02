@@ -186,4 +186,14 @@ test('extracts EPG URL from M3U headers', () => {
     ),
   ).toBe('https://example.test/epg.xml');
   expect(parsePlaylistEpgUrl('#EXTM3U\n#EXTINF:-1,Channel')).toBeNull();
+  expect(
+    parsePlaylistEpgUrl(
+      '#EXTM3U url-tvg="ftp://example.test/old.xml, https://example.test/guide.xml.gz, http://example.test/other.xml"\n#EXTINF:-1,Channel',
+    ),
+  ).toBe('https://example.test/guide.xml.gz');
+  expect(
+    parsePlaylistEpgUrl(
+      '#EXTM3U url-tvg="ftp://example.test/old.xml" x-tvg-url="http://example.test/epg.xml"\n#EXTINF:-1,Channel',
+    ),
+  ).toBe('http://example.test/epg.xml');
 });

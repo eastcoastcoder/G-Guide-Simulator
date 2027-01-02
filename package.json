@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "android": "react-native run-android",
+    "android:emulator": "node scripts/run-android-emulator.mjs",
     "lint": "eslint .",
     "postinstall": "node scripts/apply-bitmap-font-measure.mjs",
     "start": "react-native start",

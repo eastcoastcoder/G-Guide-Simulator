@@ -22,6 +22,46 @@ export interface GuideChannelIdentity {
   serviceNumber?: string;
 }
 
+export type PlaybackTarget =
+  | { kind: 'stream'; url: string }
+  | { kind: 'live'; inputId: string; channelId: string };
+
+export interface PlaybackChannelIdentity extends GuideChannelIdentity {
+  liveInputId?: string;
+  liveChannelId?: string;
+}
+
+export function playbackTarget(
+  channel: PlaybackChannelIdentity,
+  source: 'iptv' | 'live',
+  identities: PlaylistIdentity[],
+  rows: LiveChannelRef[],
+): PlaybackTarget | null {
+  if (source === 'iptv') {
+    const url = matchPlaylistStream(channel, identities);
+    return url === null ? null : { kind: 'stream', url };
+  }
+  if (
+    channel.liveInputId !== undefined &&
+    channel.liveChannelId !== undefined
+  ) {
+    return {
+      kind: 'live',
+      inputId: channel.liveInputId,
+      channelId: channel.liveChannelId,
+    };
+  }
+  const match = matchLiveChannel(channel, identities, rows);
+  if (match === null) {
+    return null;
+  }
+  return {
+    kind: 'live',
+    inputId: match.inputId,
+    channelId: match.id,
+  };
+}
+
 const TVIRL_PREFIX = 'by.stari4ek.tvirl/';
 
 function normalize(value: string): string {
@@ -175,12 +215,20 @@ export function parsePlaylistEpgUrl(m3u: string): string | null {
     return null;
   }
   const attributes = playlistAttributes(firstLine);
-  const detected =
-    attributes['url-tvg'] ||
-    attributes['x-tvg-url'] ||
-    attributes['tvg-url'] ||
-    '';
-  return detected !== '' ? detected : null;
+  for (const attribute of ['url-tvg', 'x-tvg-url', 'tvg-url']) {
+    const value = attributes[attribute];
+    if (typeof value !== 'string' || value === '') {
+      continue;
+    }
+    const url = value
+      .split(',')
+      .map(part => part.trim())
+      .find(part => /^https?:\/\//i.test(part));
+    if (url !== undefined) {
+      return url;
+    }
+  }
+  return null;
 }
 
 export function matchLiveChannel(
